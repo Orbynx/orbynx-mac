@@ -9,11 +9,13 @@ struct PairingServiceTests {
     let clock = TestClock()
     let manager: PairingSessionManager
     let endpoint: PairingEndpoint
+    let deviceStore: TrustedDeviceStore
 
     init() throws {
         let clock = clock
         manager = PairingSessionManager(timeToLive: 120, now: { clock.now() })
         endpoint = try PairingEndpoint(host: "192.168.1.10", port: 47000)
+        deviceStore = try TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true))
     }
 
     /// A service whose expiry timer never fires, unless the test passes its own.
@@ -22,7 +24,7 @@ struct PairingServiceTests {
             try await Task.sleep(for: .seconds(86_400))
         }
     ) -> PairingService {
-        PairingService(sessionManager: manager, waitUntil: waitUntil)
+        PairingService(deviceStore: deviceStore, sessionManager: manager, waitUntil: waitUntil)
     }
 
     /// Simulated Android device.
@@ -41,7 +43,8 @@ struct PairingServiceTests {
         try service.handleIncomingPairing(
             sessionId: session.sessionId,
             remoteDeviceId: remote.deviceId,
-            remotePublicKey: remote.publicKeyData
+            remotePublicKey: remote.publicKeyData,
+            remoteDetails: .sample
         )
     }
 
@@ -75,7 +78,7 @@ struct PairingServiceTests {
     }
 
     @Test func startPairingPropagatesManagerErrors() throws {
-        let service = PairingService(sessionManager: PairingSessionManager(timeToLive: 0))
+        let service = PairingService(deviceStore: deviceStore, sessionManager: PairingSessionManager(timeToLive: 0))
         #expect(throws: PairingError.invalidTimeToLive) { try service.startPairing(endpoint: endpoint) }
         #expect(service.currentSession == nil)
     }
@@ -109,7 +112,8 @@ struct PairingServiceTests {
             try service.handleIncomingPairing(
                 sessionId: bogusId,
                 remoteDeviceId: remote.deviceId,
-                remotePublicKey: remote.publicKeyData
+                remotePublicKey: remote.publicKeyData,
+                remoteDetails: .sample
             )
         }
         #expect(service.currentSession?.state == .waitingForDevice)
@@ -124,7 +128,8 @@ struct PairingServiceTests {
             try service.handleIncomingPairing(
                 sessionId: id,
                 remoteDeviceId: remote.deviceId,
-                remotePublicKey: remote.publicKeyData
+                remotePublicKey: remote.publicKeyData,
+                remoteDetails: .sample
             )
         }
         #expect(service.currentSession == nil)
@@ -138,7 +143,8 @@ struct PairingServiceTests {
             try service.handleIncomingPairing(
                 sessionId: session.sessionId,
                 remoteDeviceId: "android-1",
-                remotePublicKey: Data(repeating: 0x01, count: 31)
+                remotePublicKey: Data(repeating: 0x01, count: 31),
+                remoteDetails: .sample
             )
         }
         let failed = try #require(service.currentSession)
@@ -228,6 +234,130 @@ struct PairingServiceTests {
         #expect(service.currentSession?.state == .verifying)
     }
 
+    // MARK: - Trusted-device store
+
+    @Test func approveStoresTheDeviceAsTrusted() throws {
+        let service = makeService()
+        let remote = RemoteDevice()
+        let details = DeviceDetails(name: " Galaxy Tab ", model: "Galaxy Tab S10+", operatingSystem: "Android 15", kind: .tablet)
+        let session = try service.startPairing(endpoint: endpoint)
+        try service.handleIncomingPairing(
+            sessionId: session.sessionId,
+            remoteDeviceId: remote.deviceId,
+            remotePublicKey: remote.publicKeyData,
+            remoteDetails: details
+        )
+        #expect(deviceStore.devices.isEmpty, "nothing is stored before the user approves")
+
+        try service.approvePairing(sessionId: session.sessionId)
+        let stored = try #require(deviceStore.devices.first)
+        TestLog.log("stored = \(stored.id) \(stored.name) \(stored.shortFingerprint)")
+        #expect(deviceStore.devices.count == 1)
+        #expect(stored.id == remote.deviceId)
+        #expect(stored.name == "Galaxy Tab")
+        #expect(stored.model == "Galaxy Tab S10+")
+        #expect(stored.platform == "Android 15")
+        #expect(stored.kind == .tablet)
+        #expect(stored.fingerprint == DeviceIdentity.fingerprint(ofPublicKeyData: remote.publicKeyData))
+        #expect(try deviceStore.authenticate(deviceId: remote.deviceId, publicKey: remote.publicKeyData) == stored)
+    }
+
+    @Test func alreadyTrustedDeviceFailsBeforeApproval() throws {
+        let service = makeService()
+        let remote = RemoteDevice()
+        try deviceStore.addTrustedDevice(id: remote.deviceId, details: .sample, publicKey: remote.publicKeyData)
+        let session = try service.startPairing(endpoint: endpoint)
+
+        let expected = PairingError.trustedDeviceStore(.alreadyTrusted(deviceId: remote.deviceId))
+        #expect(throws: expected) { try connect(remote, to: session, via: service) }
+        #expect(service.currentSession?.state == .failed)
+        #expect(service.currentSession?.failure == expected)
+        #expect(manager.getSessions().isEmpty)
+        #expect(deviceStore.devices.count == 1)
+    }
+
+    @Test func changedIdentityIsNeverAccepted() throws {
+        let service = makeService()
+        let original = RemoteDevice()
+        try deviceStore.addTrustedDevice(id: original.deviceId, details: .sample, publicKey: original.publicKeyData)
+        let session = try service.startPairing(endpoint: endpoint)
+
+        // Same device id, new key.
+        let imposter = Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation
+        let expected = PairingError.trustedDeviceStore(.identityChanged(deviceId: original.deviceId))
+        #expect(throws: expected) {
+            try service.handleIncomingPairing(
+                sessionId: session.sessionId,
+                remoteDeviceId: original.deviceId,
+                remotePublicKey: imposter,
+                remoteDetails: .sample
+            )
+        }
+        #expect(service.currentSession?.failure == expected)
+        #expect(throws: PairingError.sessionNotFound(session.sessionId)) {
+            try service.approvePairing(sessionId: session.sessionId)
+        }
+        // The pinned identity is unchanged.
+        #expect(try deviceStore.authenticate(deviceId: original.deviceId, publicKey: original.publicKeyData).id == original.deviceId)
+    }
+
+    @Test func identityLinkedUnderAnotherIdFailsBeforeApproval() throws {
+        let service = makeService()
+        let remote = RemoteDevice()
+        try deviceStore.addTrustedDevice(id: "android-old-id", details: .sample, publicKey: remote.publicKeyData)
+        let session = try service.startPairing(endpoint: endpoint)
+
+        #expect(throws: PairingError.trustedDeviceStore(.identityInUse(byDeviceId: "android-old-id"))) {
+            try connect(remote, to: session, via: service)
+        }
+        #expect(service.currentSession?.state == .failed)
+        #expect(deviceStore.devices.map(\.id) == ["android-old-id"])
+    }
+
+    @Test func storeRefusalAtApprovalFailsSession() throws {
+        let service = makeService()
+        let remote = RemoteDevice()
+        let session = try service.startPairing(endpoint: endpoint)
+        try connect(remote, to: session, via: service)
+        // The device gets stored some other way while the user is deciding.
+        try deviceStore.addTrustedDevice(id: remote.deviceId, details: .sample, publicKey: remote.publicKeyData)
+
+        let expected = PairingError.trustedDeviceStore(.alreadyTrusted(deviceId: remote.deviceId))
+        #expect(throws: expected) { try service.approvePairing(sessionId: session.sessionId) }
+        #expect(service.currentSession?.state == .failed)
+        #expect(service.currentSession?.failure == expected)
+        #expect(service.currentSession?.sharedSecret == nil)
+        #expect(manager.getSessions().isEmpty)
+        #expect(throws: PairingError.sessionNotFound(session.sessionId)) {
+            try service.approvePairing(sessionId: session.sessionId)
+        }
+    }
+
+    @Test func expiredSessionStoresNothing() throws {
+        let service = makeService()
+        let session = try service.startPairing(endpoint: endpoint)
+        try connect(to: session, via: service)
+        clock.advance(by: 121)
+
+        #expect(throws: PairingError.sessionExpired) { try service.approvePairing(sessionId: session.sessionId) }
+        #expect(service.currentSession?.state == .expired)
+        #expect(deviceStore.devices.isEmpty)
+    }
+
+    @Test func revokedDeviceCanPairAgain() throws {
+        let service = makeService()
+        let remote = RemoteDevice()
+        let first = try service.startPairing(endpoint: endpoint)
+        try connect(remote, to: first, via: service)
+        try service.approvePairing(sessionId: first.sessionId)
+
+        try deviceStore.revoke(deviceId: remote.deviceId)
+        let second = try service.startPairing(endpoint: endpoint)
+        try connect(remote, to: second, via: service)
+        try service.approvePairing(sessionId: second.sessionId)
+        #expect(deviceStore.devices.map(\.id) == [remote.deviceId])
+    }
+
     // MARK: - rejectPairing
 
     @Test func rejectFailsAndConsumesSession() throws {
@@ -241,6 +371,7 @@ struct PairingServiceTests {
         #expect(rejected.failure == .rejectedByUser)
         #expect(rejected.sharedSecret == nil)
         #expect(service.currentSession?.failure == .rejectedByUser)
+        #expect(deviceStore.devices.isEmpty)
         #expect(manager.getSessions().isEmpty)
         #expect(service.expiryTask == nil)
         #expect(throws: PairingError.sessionNotFound(session.sessionId)) {

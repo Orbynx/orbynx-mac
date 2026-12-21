@@ -8,8 +8,10 @@ struct RootView: View {
         case linkDevice
     }
 
-    @State private var pairing = PairingService()
+    /// Both are `nil` until the store opens, and stay `nil` if it fails:
+    /// pairing is not offered when there is nowhere to store the device.
     @State private var deviceStore: TrustedDeviceStore?
+    @State private var pairing: PairingService?
     @State private var storageError: String?
     @State private var route = Route.devices
     @State private var showSplash = true
@@ -29,17 +31,21 @@ struct RootView: View {
                             DevicesView(
                                 devices: deviceStore?.devices ?? [],
                                 storageError: storageError
-                            ) { navigate(to: .linkDevice) }
+                            ) {
+                                if pairing != nil { navigate(to: .linkDevice) }
+                            }
                                 .transition(.asymmetric(
                                     insertion: .opacity.combined(with: .move(edge: .leading)),
                                     removal: .opacity.combined(with: .offset(x: -40))
                                 ))
                         case .linkDevice:
-                            LinkDeviceView(service: pairing) { navigate(to: .devices) }
-                                .transition(.asymmetric(
-                                    insertion: .opacity.combined(with: .offset(x: 60)),
-                                    removal: .opacity.combined(with: .offset(x: 60))
-                                ))
+                            if let pairing {
+                                LinkDeviceView(service: pairing) { navigate(to: .devices) }
+                                    .transition(.asymmetric(
+                                        insertion: .opacity.combined(with: .offset(x: 60)),
+                                        removal: .opacity.combined(with: .offset(x: 60))
+                                    ))
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -79,7 +85,9 @@ struct RootView: View {
     private func openDeviceStore() {
         guard deviceStore == nil else { return }
         do {
-            deviceStore = try TrustedDeviceStore.openDefault()
+            let store = try TrustedDeviceStore.openDefault()
+            deviceStore = store
+            pairing = PairingService(deviceStore: store)
             storageError = nil
         } catch {
             storageError = error.localizedDescription

@@ -17,6 +17,11 @@ nonisolated enum PairingError: Error, Equatable, Sendable {
     case invalidRemoteDeviceId
     /// Remote public key is not a valid 32-byte X25519 key.
     case invalidRemotePublicKey
+    /// The remote device's name, model or operating system is malformed.
+    case invalidRemoteDeviceDetails
+    /// The trusted-device store refused the device or failed: for example
+    /// it is already linked, or its id is linked with a different identity.
+    case trustedDeviceStore(TrustedDeviceStoreError)
     /// X25519 key agreement or key derivation failed.
     case keyAgreementFailed
     /// The user declined the pairing request.
@@ -55,6 +60,10 @@ extension PairingError: LocalizedError {
             return "The remote device identifier is invalid."
         case .invalidRemotePublicKey:
             return "The remote device public key is invalid."
+        case .invalidRemoteDeviceDetails:
+            return "The remote device's name, model or operating system is invalid."
+        case .trustedDeviceStore(let error):
+            return error.localizedDescription
         case .keyAgreementFailed:
             return "Key agreement with the remote device failed."
         case .rejectedByUser:

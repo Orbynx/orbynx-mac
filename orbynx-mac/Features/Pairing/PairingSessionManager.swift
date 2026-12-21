@@ -80,18 +80,28 @@ nonisolated final class PairingSessionManager: Sendable {
     /// Android connected with its identity: performs key agreement and moves
     /// `waitingForDevice → exchangingKeys → verifying`.
     ///
+    /// `remotePublicKey` is the device's long-term identity key. It is used
+    /// for key agreement here and pinned as the trusted identity on approval.
+    ///
     /// On invalid input the session moves to `failed` and cannot be reused.
     @discardableResult
     func receiveRemoteDevice(
         sessionId: UUID,
         remoteDeviceId: String,
-        remotePublicKey: Data
+        remotePublicKey: Data,
+        remoteDetails: DeviceDetails
     ) throws(PairingError) -> PairingSession {
         try sessions.updateValue(forKey: sessionId, ifMissing: .sessionNotFound(sessionId)) { (session) throws(PairingError) in
             try ensureNotExpired(&session)
             try Self.transition(&session, to: .exchangingKeys)
             do throws(PairingError) {
                 let deviceId = try Self.validateDeviceId(remoteDeviceId)
+                let details: DeviceDetails
+                do throws(TrustedDeviceStoreError) {
+                    details = try remoteDetails.validated()
+                } catch {
+                    throw .invalidRemoteDeviceDetails
+                }
                 let publicKey: Curve25519.KeyAgreement.PublicKey
                 let secret: SymmetricKey
                 do throws(KeyAgreementError) {
@@ -110,6 +120,7 @@ nonisolated final class PairingSessionManager: Sendable {
                 }
                 session.remoteDeviceId = deviceId
                 session.remotePublicKey = publicKey
+                session.remoteDetails = details
                 session.sharedSecret = secret
                 try Self.transition(&session, to: .verifying)
             } catch {

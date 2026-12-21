@@ -35,7 +35,8 @@ struct PairingSessionManagerTests {
         return try manager.receiveRemoteDevice(
             sessionId: session.sessionId,
             remoteDeviceId: remote.deviceId,
-            remotePublicKey: remote.publicKeyData
+            remotePublicKey: remote.publicKeyData,
+            remoteDetails: .sample
         )
     }
 
@@ -91,7 +92,8 @@ struct PairingSessionManagerTests {
         let verifying = try manager.receiveRemoteDevice(
             sessionId: session.sessionId,
             remoteDeviceId: remote.deviceId,
-            remotePublicKey: remote.publicKeyData
+            remotePublicKey: remote.publicKeyData,
+            remoteDetails: .sample
         )
         TestLog.log("state = \(verifying.state), remoteDeviceId = \(verifying.remoteDeviceId ?? "nil")")
         #expect(verifying.state == .verifying)
@@ -157,7 +159,8 @@ struct PairingSessionManagerTests {
             try manager.receiveRemoteDevice(
                 sessionId: session.sessionId,
                 remoteDeviceId: intruder.deviceId,
-                remotePublicKey: intruder.publicKeyData
+                remotePublicKey: intruder.publicKeyData,
+                remoteDetails: .sample
             )
         }
         #expect(throws: PairingError.invalidStateTransition(from: .paired, to: .paired)) {
@@ -176,7 +179,8 @@ struct PairingSessionManagerTests {
             try manager.receiveRemoteDevice(
                 sessionId: session.sessionId,
                 remoteDeviceId: second.deviceId,
-                remotePublicKey: second.publicKeyData
+                remotePublicKey: second.publicKeyData,
+                remoteDetails: .sample
             )
         }
         #expect(try manager.getSession(id: session.sessionId).remoteDeviceId == first.deviceId)
@@ -205,7 +209,7 @@ struct PairingSessionManagerTests {
     func invalidRemotePublicKeyFailsSession(key: Data) throws {
         let session = try manager.createSession(endpoint: endpoint)
         #expect(throws: (any Error).self) {
-            try manager.receiveRemoteDevice(sessionId: session.sessionId, remoteDeviceId: "android-1", remotePublicKey: key)
+            try manager.receiveRemoteDevice(sessionId: session.sessionId, remoteDeviceId: "android-1", remotePublicKey: key, remoteDetails: .sample)
         }
         let failed = try manager.getSession(id: session.sessionId)
         TestLog.log("key(\(key.count) bytes) → state = \(failed.state), failure = \(String(describing: failed.failure))")
@@ -221,10 +225,45 @@ struct PairingSessionManagerTests {
             try manager.receiveRemoteDevice(
                 sessionId: session.sessionId,
                 remoteDeviceId: "android-1",
-                remotePublicKey: session.localPublicKeyData
+                remotePublicKey: session.localPublicKeyData,
+                remoteDetails: .sample
             )
         }
         #expect(try manager.getSession(id: session.sessionId).state == .failed)
+    }
+
+    @Test(arguments: [
+        DeviceDetails(name: "", model: "Pixel", operatingSystem: "Android 16", kind: .phone),
+        DeviceDetails(name: "Pixel", model: "line\nbreak", operatingSystem: "Android 16", kind: .phone),
+        DeviceDetails(name: "Pixel", model: "Pixel", operatingSystem: String(repeating: "x", count: 101), kind: .phone),
+    ])
+    func invalidRemoteDetailsFailSession(details: DeviceDetails) throws {
+        let session = try manager.createSession(endpoint: endpoint)
+        #expect(throws: PairingError.invalidRemoteDeviceDetails) {
+            try manager.receiveRemoteDevice(
+                sessionId: session.sessionId,
+                remoteDeviceId: "android-1",
+                remotePublicKey: RemoteDevice().publicKeyData,
+                remoteDetails: details
+            )
+        }
+        let failed = try manager.getSession(id: session.sessionId)
+        #expect(failed.state == .failed)
+        #expect(failed.failure == .invalidRemoteDeviceDetails)
+        #expect(failed.remoteDetails == nil)
+        #expect(failed.sharedSecret == nil)
+    }
+
+    @Test func validRemoteDetailsAreStoredTrimmed() throws {
+        let session = try manager.createSession(endpoint: endpoint)
+        let details = DeviceDetails(name: "  Pixel ", model: "Pixel 9", operatingSystem: "Android 16", kind: .phone)
+        let verifying = try manager.receiveRemoteDevice(
+            sessionId: session.sessionId,
+            remoteDeviceId: "android-1",
+            remotePublicKey: RemoteDevice().publicKeyData,
+            remoteDetails: details
+        )
+        #expect(verifying.remoteDetails?.name == "Pixel")
     }
 
     @Test(arguments: ["", "has space", "emoji-😀", "slash/id", String(repeating: "a", count: 129)])
@@ -234,7 +273,8 @@ struct PairingSessionManagerTests {
             try manager.receiveRemoteDevice(
                 sessionId: session.sessionId,
                 remoteDeviceId: deviceId,
-                remotePublicKey: RemoteDevice().publicKeyData
+                remotePublicKey: RemoteDevice().publicKeyData,
+                remoteDetails: .sample
             )
         }
         let failed = try manager.getSession(id: session.sessionId)
@@ -263,7 +303,8 @@ struct PairingSessionManagerTests {
             try manager.receiveRemoteDevice(
                 sessionId: session.sessionId,
                 remoteDeviceId: remote.deviceId,
-                remotePublicKey: remote.publicKeyData
+                remotePublicKey: remote.publicKeyData,
+                remoteDetails: .sample
             )
         }
         // Once marked expired, it is completed.
@@ -311,7 +352,7 @@ struct PairingSessionManagerTests {
                 group.addTask {
                     let remote = RemoteDevice()
                     return (try? manager.receiveRemoteDevice(
-                        sessionId: id, remoteDeviceId: remote.deviceId, remotePublicKey: remote.publicKeyData
+                        sessionId: id, remoteDeviceId: remote.deviceId, remotePublicKey: remote.publicKeyData, remoteDetails: .sample
                     )) != nil
                 }
             }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -8,7 +9,8 @@ import Observation
 ///
 ///     startPairing ──► waitingForDevice  (show QR code)
 ///     handleIncomingPairing ──► verifying (ask the user)
-///     approvePairing ──► paired     |  rejectPairing ──► failed(.rejectedByUser)
+///     approvePairing ──► device stored as trusted, then paired
+///     rejectPairing ──► failed(.rejectedByUser)
 ///     cancelPairing at any time ──► idle (`currentSession == nil`)
 ///     timeout ──► expired
 ///
@@ -22,6 +24,14 @@ import Observation
 ///   session they are looking at.
 /// - **The secret stays out of UI state.** `currentSession` never holds the
 ///   shared secret. Only `approvePairing` returns it, after the user approves.
+/// - **Approval stores the trust.** `approvePairing` adds the device to the
+///   `TrustedDeviceStore` before the session becomes `paired`. If the store
+///   refuses or fails, the session fails instead: a session is never
+///   `paired` without a stored device.
+/// - **No silent identity change.** A device that is already linked, or
+///   whose id is linked with another key, or whose key is linked under
+///   another id, fails in `handleIncomingPairing`, before the user is asked.
+///   To pair it again, revoke it first.
 /// - **Expiry happens on time.** A timer moves the session to `expired` at
 ///   `expiresAt`, so the UI updates without user input. Every action also
 ///   checks expiry itself.
@@ -38,18 +48,22 @@ final class PairingService {
     private(set) var currentSession: PairingSession?
 
     @ObservationIgnored private let sessionManager: PairingSessionManager
+    @ObservationIgnored private let deviceStore: TrustedDeviceStore
     @ObservationIgnored private let waitUntil: @Sendable (Date) async throws -> Void
     /// Pending expiry timer for `currentSession`. Readable for tests.
     @ObservationIgnored private(set) var expiryTask: Task<Void, Never>?
 
     /// - Parameters:
+    ///   - deviceStore: where approved devices are stored.
     ///   - sessionManager: owns the sessions and their state machine.
     ///   - waitUntil: suspends until the given date. It must throw if the
     ///     task is cancelled. Tests inject a fake clock here.
     init(
+        deviceStore: TrustedDeviceStore,
         sessionManager: PairingSessionManager = PairingSessionManager(),
         waitUntil: @escaping @Sendable (Date) async throws -> Void = PairingService.sleepUntil
     ) {
+        self.deviceStore = deviceStore
         self.sessionManager = sessionManager
         self.waitUntil = waitUntil
     }
@@ -76,26 +90,39 @@ final class PairingService {
     /// Runs key agreement and moves the session to `verifying`, where it waits
     /// for the user to approve.
     ///
-    /// Treat everything here as untrusted network input. If the device id or
-    /// public key is invalid, the session fails and cannot be reused.
+    /// Treat everything here as untrusted network input. If the device id,
+    /// public key or details are invalid, or the device conflicts with one
+    /// already trusted, the session fails and cannot be reused.
     ///
+    /// - Parameters:
+    ///   - remotePublicKey: the device's 32-byte long-term X25519 identity
+    ///     key. It is pinned in the trusted-device store on approval.
+    ///   - remoteDetails: name, model, OS and kind the device reported.
     /// - Throws: `sessionNotFound` if `sessionId` is not the current session.
     ///   It is also thrown if the session has already finished. Invalid input
-    ///   throws a validation or key-agreement error. A request for a session
+    ///   throws a validation or key-agreement error, and a conflict with a
+    ///   trusted device throws `trustedDeviceStore`. A request for a session
     ///   that is not waiting for a device throws `invalidStateTransition`.
     @discardableResult
     func handleIncomingPairing(
         sessionId: UUID,
         remoteDeviceId: String,
-        remotePublicKey: Data
+        remotePublicKey: Data,
+        remoteDetails: DeviceDetails
     ) throws(PairingError) -> PairingSession {
         try requireCurrent(sessionId)
-        do {
+        do throws(PairingError) {
             let session = try sessionManager.receiveRemoteDevice(
                 sessionId: sessionId,
                 remoteDeviceId: remoteDeviceId,
-                remotePublicKey: remotePublicKey
+                remotePublicKey: remotePublicKey,
+                remoteDetails: remoteDetails
             )
+            do throws(TrustedDeviceStoreError) {
+                try deviceStore.checkCanTrust(deviceId: remoteDeviceId, publicKey: remotePublicKey)
+            } catch {
+                throw failSession(sessionId, reason: .trustedDeviceStore(error))
+            }
             return publish(session)
         } catch {
             refresh(sessionId)
@@ -103,17 +130,46 @@ final class PairingService {
         }
     }
 
-    /// The user approved the device shown for `sessionId`. The session is
-    /// consumed.
+    /// The user approved the device shown for `sessionId`: it is stored as
+    /// a trusted device, then the session moves to `paired` and is consumed.
     ///
     /// - Returns: the paired session, including `sharedSecret`, for the caller
-    ///   that stores the trusted device and opens the secure channel. Do not
-    ///   keep the secret longer than needed.
+    ///   that opens the secure channel. Do not keep the secret longer than
+    ///   needed.
+    /// - Throws: `trustedDeviceStore` if the device could not be stored. The
+    ///   session then fails. Otherwise the same errors as before approval:
+    ///   `sessionExpired`, `invalidStateTransition`, `sessionNotFound`.
     @discardableResult
     func approvePairing(sessionId: UUID) throws(PairingError) -> PairingSession {
         try requireCurrent(sessionId)
-        do {
-            let session = try sessionManager.approve(sessionId: sessionId)
+        do throws(PairingError) {
+            let pending = try sessionManager.getSession(id: sessionId)
+            guard pending.state == .verifying,
+                  let deviceId = pending.remoteDeviceId,
+                  let publicKey = pending.remotePublicKey?.rawRepresentation,
+                  let details = pending.remoteDetails
+            else {
+                throw pending.state == .expired
+                    ? PairingError.sessionExpired
+                    : PairingError.invalidStateTransition(from: pending.state, to: .paired)
+            }
+
+            do throws(TrustedDeviceStoreError) {
+                try deviceStore.addTrustedDevice(id: deviceId, details: details, publicKey: publicKey)
+            } catch {
+                throw failSession(sessionId, reason: .trustedDeviceStore(error))
+            }
+
+            let session: PairingSession
+            do throws(PairingError) {
+                session = try sessionManager.approve(sessionId: sessionId)
+            } catch {
+                // The session ended between the check and here (it expired).
+                // Undo the store write so no device is trusted without a
+                // completed pairing.
+                try? deviceStore.revoke(deviceId: deviceId)
+                throw error
+            }
             publish(session)
             return session
         } catch {
@@ -145,6 +201,15 @@ final class PairingService {
     }
 
     // MARK: - Private
+
+    /// Fails the session with `reason` and returns `reason` for the caller
+    /// to throw.
+    private func failSession(_ sessionId: UUID, reason: PairingError) -> PairingError {
+        // Throws only if the session already ended (it expired). It stays
+        // completed either way.
+        _ = try? sessionManager.fail(sessionId: sessionId, reason: reason)
+        return reason
+    }
 
     /// Throws unless `sessionId` is the session currently shown.
     private func requireCurrent(_ sessionId: UUID) throws(PairingError) {

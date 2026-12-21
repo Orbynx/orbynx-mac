@@ -17,8 +17,9 @@ nonisolated struct PairingEndpoint: Equatable, Hashable, Sendable {
 /// A temporary, single-use pairing session.
 ///
 /// Created on the Mac with a fresh ephemeral X25519 key pair. The remote
-/// fields (`remoteDeviceId`, `remotePublicKey`, `sharedSecret`) are `nil`
-/// until the Android device connects and keys are exchanged.
+/// fields (`remoteDeviceId`, `remotePublicKey`, `remoteDetails`,
+/// `sharedSecret`) are `nil` until the Android device connects and keys are
+/// exchanged. They are validated before they are set.
 ///
 /// The ephemeral private key and shared secret live in memory only and are
 /// never persisted or transmitted.
@@ -34,7 +35,11 @@ nonisolated struct PairingSession: Sendable {
     internal(set) var state: PairingState
     internal(set) var sharedSecret: SymmetricKey?
     internal(set) var remoteDeviceId: String?
+    /// The remote device's long-term identity key. It is pinned in the
+    /// trusted-device store when the user approves.
     internal(set) var remotePublicKey: Curve25519.KeyAgreement.PublicKey?
+    /// Name, model, OS and kind the remote device reported.
+    internal(set) var remoteDetails: DeviceDetails?
     /// Reason for the `failed` state, if any.
     internal(set) var failure: PairingError?
 

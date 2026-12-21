@@ -371,7 +371,12 @@ private struct CompactLabelStyle: LabelStyle {
 }
 
 #Preview {
-    LinkDeviceView(service: PairingService(), onClose: {})
+    LinkDeviceView(
+        service: PairingService(
+            deviceStore: try! TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true))
+        ),
+        onClose: {}
+    )
         .frame(width: 1000, height: 660)
         .background(.white)
 }
