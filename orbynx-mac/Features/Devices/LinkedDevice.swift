@@ -6,7 +6,8 @@ import Foundation
 /// is filled with `LinkedDevice.mocks`. The fields follow AGENTS.md §8 so
 /// the store can map onto this type later.
 nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
-    nonisolated enum Kind: Sendable {
+    /// The raw values are stored in `TrustedDevice`, so never rename one.
+    nonisolated enum Kind: String, Sendable {
         case phone
         case tablet
 
