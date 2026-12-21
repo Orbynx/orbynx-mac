@@ -1,10 +1,8 @@
 import Foundation
 
-/// A device shown in the device list.
-///
-/// UI model only: the trusted-device store does not exist yet, so the list
-/// is filled with `LinkedDevice.mocks`. The fields follow AGENTS.md §8 so
-/// the store can map onto this type later.
+/// A device shown in the device list: a read-only snapshot of a
+/// `TrustedDevice` record, built by `TrustedDeviceStore`, plus its live
+/// connection status. The fields follow AGENTS.md §8.
 nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
     /// The raw values are stored in `TrustedDevice`, so never rename one.
     nonisolated enum Kind: String, Sendable {
@@ -44,46 +42,4 @@ nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
         }
         .joined(separator: " ")
     }
-}
-
-extension LinkedDevice {
-    /// Sample devices until the trusted-device store exists.
-    static let mocks: [LinkedDevice] = {
-        let now = Date()
-        return [
-            LinkedDevice(
-                id: "android-7f3a9c21",
-                name: "Pixel 9 Pro",
-                model: "Google Pixel 9 Pro",
-                platform: "Android 16",
-                kind: .phone,
-                fingerprint: DeviceIdentity.fingerprint(ofPublicKeyData: Data("mock-pixel".utf8)),
-                pairedAt: now.addingTimeInterval(-86_400 * 21),
-                lastConnectedAt: now,
-                status: .connected
-            ),
-            LinkedDevice(
-                id: "android-21bd04e8",
-                name: "Galaxy S25",
-                model: "Samsung Galaxy S25 Ultra",
-                platform: "Android 15",
-                kind: .phone,
-                fingerprint: DeviceIdentity.fingerprint(ofPublicKeyData: Data("mock-galaxy".utf8)),
-                pairedAt: now.addingTimeInterval(-86_400 * 64),
-                lastConnectedAt: now.addingTimeInterval(-60 * 42),
-                status: .reachable
-            ),
-            LinkedDevice(
-                id: "android-c90e5f17",
-                name: "Galaxy Tab S10",
-                model: "Samsung Galaxy Tab S10+",
-                platform: "Android 15",
-                kind: .tablet,
-                fingerprint: DeviceIdentity.fingerprint(ofPublicKeyData: Data("mock-tab".utf8)),
-                pairedAt: now.addingTimeInterval(-86_400 * 120),
-                lastConnectedAt: now.addingTimeInterval(-86_400 * 3),
-                status: .offline
-            ),
-        ]
-    }()
 }

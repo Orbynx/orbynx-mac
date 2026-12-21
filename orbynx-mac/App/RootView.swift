@@ -9,6 +9,8 @@ struct RootView: View {
     }
 
     @State private var pairing = PairingService()
+    @State private var deviceStore: TrustedDeviceStore?
+    @State private var storageError: String?
     @State private var route = Route.devices
     @State private var showSplash = true
     @State private var thisMacFingerprint: String?
@@ -24,7 +26,10 @@ struct RootView: View {
                     ZStack {
                         switch route {
                         case .devices:
-                            DevicesView(devices: LinkedDevice.mocks) { navigate(to: .linkDevice) }
+                            DevicesView(
+                                devices: deviceStore?.devices ?? [],
+                                storageError: storageError
+                            ) { navigate(to: .linkDevice) }
                                 .transition(.asymmetric(
                                     insertion: .opacity.combined(with: .move(edge: .leading)),
                                     removal: .opacity.combined(with: .offset(x: -40))
@@ -56,7 +61,10 @@ struct RootView: View {
         .sheet(isPresented: $showThemes) {
             ThemeGalleryView(store: ThemeStore.shared) { showThemes = false }
         }
-        .task { loadIdentity() }
+        .task {
+            loadIdentity()
+            openDeviceStore()
+        }
     }
 
     private func navigate(to next: Route) {
@@ -66,6 +74,16 @@ struct RootView: View {
     private func loadIdentity() {
         // The identity is created on first launch and kept in the Keychain.
         thisMacFingerprint = try? DeviceIdentityManager().loadOrCreateIdentity().fingerprint
+    }
+
+    private func openDeviceStore() {
+        guard deviceStore == nil else { return }
+        do {
+            deviceStore = try TrustedDeviceStore.openDefault()
+            storageError = nil
+        } catch {
+            storageError = error.localizedDescription
+        }
     }
 }
 

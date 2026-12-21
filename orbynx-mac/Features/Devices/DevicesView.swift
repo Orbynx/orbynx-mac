@@ -3,6 +3,8 @@ import SwiftUI
 /// Home screen: the devices linked to this Mac, and the way to link another.
 struct DevicesView: View {
     let devices: [LinkedDevice]
+    /// Set when the trusted-device store could not be opened or read.
+    var storageError: String? = nil
     var onLinkNewDevice: () -> Void
 
     @State private var appeared = false
@@ -15,7 +17,10 @@ struct DevicesView: View {
                 header
                     .entrance(appeared, delay: 0)
 
-                if devices.isEmpty {
+                if let storageError {
+                    StorageErrorView(message: storageError)
+                        .entrance(appeared, delay: 0.1)
+                } else if devices.isEmpty {
                     EmptyDevicesView(onLinkNewDevice: onLinkNewDevice)
                         .entrance(appeared, delay: 0.1)
                 } else {
@@ -245,6 +250,32 @@ private struct EmptyDevicesView: View {
     }
 }
 
+// MARK: - Storage error
+
+private struct StorageErrorView: View {
+    let message: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Theme.warning)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Your linked devices couldn't be loaded")
+                    .font(Theme.title)
+                    .foregroundStyle(Theme.ink)
+                Text(message)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.secondaryInk)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .cardStyle()
+    }
+}
+
 // MARK: - Entrance animation
 
 extension View {
@@ -268,13 +299,33 @@ private struct EntranceModifier: ViewModifier {
 }
 
 #Preview("Devices") {
-    DevicesView(devices: LinkedDevice.mocks, onLinkNewDevice: {})
+    @Previewable @State var store: TrustedDeviceStore = {
+        let store = try! TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true))
+        for (id, name, model, kind) in [
+            ("android-preview-1", "Pixel 9 Pro", "Google Pixel 9 Pro", LinkedDevice.Kind.phone),
+            ("android-preview-2", "Galaxy Tab S10", "Samsung Galaxy Tab S10+", .tablet),
+        ] {
+            try! store.addTrustedDevice(
+                id: id,
+                details: DeviceDetails(name: name, model: model, operatingSystem: "Android 16", kind: kind),
+                publicKey: Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+            )
+        }
+        return store
+    }()
+    DevicesView(devices: store.devices, onLinkNewDevice: {})
         .frame(width: 1000, height: 640)
         .background(.white)
 }
 
 #Preview("Empty") {
     DevicesView(devices: [], onLinkNewDevice: {})
+        .frame(width: 1000, height: 640)
+        .background(.white)
+}
+
+#Preview("Storage error") {
+    DevicesView(devices: [], storageError: "The file couldn't be opened.", onLinkNewDevice: {})
         .frame(width: 1000, height: 640)
         .background(.white)
 }
