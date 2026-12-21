@@ -268,9 +268,8 @@ Invariants:
 
 Not implemented yet:
 - Noise handshake and transport.
-- Trusted-device store.
-- Revocation.
-- Detection of a changed remote identity.
+
+The trusted-device store, revocation and changed-identity detection are in Devices (`TrustedDeviceStore`).
 
 ### Pairing (`orbynx-mac/Features/Pairing/`)
 
@@ -279,7 +278,7 @@ Not implemented yet:
 | `PairingState.swift` | The state machine and its legal transitions. |
 | `PairingSession.swift` | A single-use session (id, created/expires, endpoint, ephemeral key pair, remote fields) and `PairingEndpoint`, which validates host and port. |
 | `PairingSessionManager.swift` | Creates and tracks sessions, enforces transitions and expiry, validates remote input, and derives the shared secret. |
-| `PairingService.swift` | The flow coordinator (`@Observable`, MainActor). It is the **only** entry point for the UI and the network layer. |
+| `PairingService.swift` | The flow coordinator (`@Observable`, MainActor). It is the **only** entry point for the UI and the network layer. Stores the device in `TrustedDeviceStore` on approval. |
 | `PairingError.swift` | Pairing errors, plus mapping from `KeyAgreementError`. |
 | `PairingPayload.swift` | The QR payload of a session: encodes it as an `orbynx://pair` URI, and decodes/validates one (pins the format in tests). |
 | `LinkDeviceView.swift` | "Link New Device" screen: starts a session through `PairingService`, shows its QR code, countdown and expired/error states. Cancels the session when it leaves the screen. |
@@ -294,8 +293,9 @@ paired, expired, failed = completed (terminal; never reusable)
 
 Service API:
 - `startPairing(endpoint:)` puts the session in `waitingForDevice`, ready for the QR code.
-- `handleIncomingPairing(sessionId:remoteDeviceId:remotePublicKey:)` runs key agreement and moves the session to `verifying`.
-- `approvePairing(sessionId:)` moves it to `paired` and returns the shared secret.
+- `PairingService(deviceStore:)`: the service needs the trusted-device store. `RootView` opens the store first, and offers no pairing if it fails to open.
+- `handleIncomingPairing(sessionId:remoteDeviceId:remotePublicKey:remoteDetails:)` validates the input, runs key agreement, checks the device against the store (`checkCanTrust`) and moves the session to `verifying`.
+- `approvePairing(sessionId:)` adds the device to the store, then moves the session to `paired` and returns the shared secret.
 - `rejectPairing(sessionId:)` moves it to `failed(.rejectedByUser)`.
 - `cancelPairing()` returns to idle.
 
@@ -327,8 +327,12 @@ Invariants:
 - Finished sessions are removed from the manager, so a replayed message gets `sessionNotFound`.
 - The default TTL is 120 s. Expiry is applied whenever a session is read, and a timer also moves the UI to `expired` on time. Tests inject a fake clock through `waitUntil` and `now`.
 - `PairingService.currentSession` never contains `sharedSecret`. Only `approvePairing` returns it. The secret is cleared when a session fails or expires.
-- Remote input is untrusted. The device id must be ASCII `[A-Za-z0-9-_.]` and at most 128 characters. The public key is validated by `KeyAgreement`. Invalid input fails the session for good.
+- Remote input is untrusted. The device id must be ASCII `[A-Za-z0-9-_.]` and at most 128 characters (`DeviceIdentifier`). The public key is validated by `KeyAgreement`. Invalid input fails the session for good.
 - Don't call `PairingSessionManager` from views or networking. Go through `PairingService`.
+- `remotePublicKey` is the remote device's **long-term X25519 identity key**: it is the key-agreement input and the key pinned in the store.
+- A session is never `paired` without a stored device. The device is stored first; if the store refuses or fails, the session fails with `trustedDeviceStore(...)`. If the session expires between storing and `paired`, the stored device is removed again.
+- A device already linked, linked with another key, or whose key is linked under another id, fails in `handleIncomingPairing`, before the user is asked. Pairing it again needs a revoke first.
+- `remoteDetails` (`DeviceDetails`) is untrusted. Invalid details fail the session with `invalidRemoteDeviceDetails`.
 
 Not implemented yet:
 - The network listener and transport. `LinkDeviceView.listenerPort` (47000) is a placeholder, and the QR host is the Mac's first active IPv4 address (`LocalNetworkAddress`).
@@ -336,16 +340,34 @@ Not implemented yet:
 - User-facing fingerprint or SAS confirmation.
 - Persisting the trusted device after approval.
 - The QR payload does not carry the Mac's long-term identity or device name yet.
+- The wire format that carries the device id, identity key and `DeviceDetails` from Android (it arrives with the network layer).
 - The approval screen (the `verifying` state only shows a status line).
 
 ### Devices (`orbynx-mac/Features/Devices/`)
 
 | File | Responsibility |
 |---|---|
-| `LinkedDevice.swift` | UI model of a linked device (fields follow §8) and `LinkedDevice.mocks`. |
-| `DevicesView.swift` | Home screen: device cards with status and fingerprint, empty state, and the Link New Device button. |
+| `TrustedDevice.swift` | SwiftData `@Model` of a trusted device: id, name, model, OS, kind, 32-byte public key, fingerprint, paired and last-connected times. |
+| `DeviceDetails.swift` | Name, model, OS and kind a device reports about itself, and their validation. |
+| `TrustedDeviceStore.swift` | The trusted-device store (`@Observable`, MainActor): check for conflicts, add, look up, authenticate a reconnection against the pinned key, record a connection, revoke. The **only** code that touches `TrustedDevice`. Only `PairingService` adds devices. |
+| `TrustedDeviceStoreError.swift` | Store errors. |
+| `LinkedDevice.swift` | Read-only UI snapshot of a trusted device plus its connection status. |
+| `DevicesView.swift` | Home screen: device cards with status and fingerprint, empty state, storage-error state, and the Link New Device button. |
 
-Not implemented yet: the list shows `LinkedDevice.mocks`. It must read from the trusted-device store once that exists.
+`RootView` opens the store with `TrustedDeviceStore.openDefault()`, builds `PairingService` on it, and passes `store.devices` to `DevicesView`.
+
+Store invariants:
+- Views get `LinkedDevice` value snapshots, never `TrustedDevice` objects, so UI code cannot change a pinned identity. `devices` (most recently paired first) is reloaded after every write.
+- A device id stored with one public key and presented with another throws `identityChanged`, both in `addTrustedDevice` and in `authenticate`. A key already stored under another id throws `identityInUse`. To re-establish trust, revoke and pair again.
+- Uniqueness is checked by the store, not with `@Attribute(.unique)`, because SwiftData resolves a unique conflict by overwriting the row, which would silently replace the pinned key.
+- Input is validated before any write: `DeviceIdentifier` for the id, exactly 32 bytes for the key, and name, model and OS trimmed to 1–100 characters with no control characters. The fingerprint is computed from the key, never taken from the caller.
+- The store holds public data only. It is local: `cloudKitDatabase: .none`, file `Application Support/TrustedDevices.store`. Writes use a context with autosave off and roll back on a failed save.
+- `LinkedDevice.Kind` raw values are stored, so never rename one. An unknown stored value reads as `.phone`.
+- Tests use `makeContainer(inMemory: true)` or a temporary `url`, and inject `now`.
+
+Not implemented yet:
+- Connection status is not stored and always shows `.offline` until a connection layer exists.
+- No UI to revoke or rename a device. The store already supports revoking.
 
 ### Appearance (`orbynx-mac/Features/Appearance/`)
 
@@ -367,6 +389,7 @@ Not implemented yet: the list shows `LinkedDevice.mocks`. It must read from the 
 | `Concurrency/Mutex+Dictionary.swift` | `Mutex.updateValue(forKey:ifMissing:_:)`: an atomic lookup, in-place mutation and write-back on a `Mutex<[Key: Element]>`. |
 | `QRCode/QRCodeMatrix.swift` | Encodes text as a QR module grid (Core Image, ISO/IEC 18004), quiet zone trimmed. |
 | `Networking/LocalNetworkAddress.swift` | This Mac's primary non-loopback, non-link-local IPv4 address. |
+| `Validation/DeviceIdentifier.swift` | The rule for a remote device id: 1–128 ASCII characters from `[A-Za-z0-9-_.]`. Used by pairing and the trusted-device store. |
 | `UI/Theme.swift` | Light-only design tokens: the selected palette's accent and ink, shared neutrals and status colors, type, card style, and button styles. |
 | `UI/ThemePalette.swift` | The four palettes (Obsidian is the default, then Emerald, Sapphire and Copper) and `ThemeStore`, which saves the choice in user defaults under `orbynx.theme`. |
 | `UI/QRCodeView.swift` | Draws a `QRCodeMatrix` with rounded modules. A test checks that the styled rendering still scans back to the payload. |
@@ -389,4 +412,6 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-21: The long-term device identity is an X25519 key pair.** The public key is exchanged as its 32 raw bytes. The fingerprint is the lowercase hex SHA-256 of those 32 bytes. The private key is stored as 32 raw bytes in the data-protection keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. *Rationale:* X25519 (RFC 7748) is the static key type used by Noise `_25519_` handshakes, so the identity can serve as a Noise static key directly. It is also available on Android. Raw 32-byte keys need no extra encoding to stay compatible across platforms. Keeping the key on this device only meets the "never store private keys in ordinary files" rule (§11).
 - **2026-12-21: The pairing shared secret is derived with HKDF-SHA256 from an X25519 key agreement against a per-session ephemeral key.** Inputs: `ikm = X25519(Mac ephemeral private, Android public)`, `salt = 16 raw bytes of sessionId (UUID)`, `info = UTF-8 "orbynx/pairing/v1"`, output 32 bytes. Remote keys that are not 32 bytes or that match our own key are rejected, and so is an all-zero X25519 result. *Rationale:* it uses only standard primitives (RFC 7748, RFC 5869) that Android can reproduce exactly. The session-id salt binds the secret to one pairing session, which prevents reuse or replay across sessions. The versioned `info` string lets the derivation change later without the two versions being confused. Any change to these inputs must ship on macOS and Android together.
 - **2026-12-21: The pairing QR payload is a versioned `orbynx://pair?...` URI** (format in "Pairing" above). *Rationale:* a URI is plain text any QR scanner reads, a custom scheme lets the Android scanner reject unrelated codes (and could open the app from the system camera later), and Android parses it with standard URI tools. Base64url and strict percent-encoding keep each value to one canonical form. The payload only carries public data: the ephemeral public key, endpoint, session id and expiry. Changes ship on macOS and Android together, behind a new `v`.
+- **2026-12-21: The pairing request carries Android's long-term identity key, and that key is pinned.** `remotePublicKey` in a pairing request is Android's 32-byte X25519 identity key. It is the input to the pairing key agreement and the key stored on approval. *Rationale:* pinning the key the device actually used in the handshake ties the stored trust to the pairing. X25519 is also the Noise static key type, so the same key can authenticate later Noise sessions. Android must send its identity key here, not a per-session key.
+- **2026-12-21: Trusted devices are stored with SwiftData, local only.** One `TrustedDevice` model behind `TrustedDeviceStore`; no CloudKit. *Rationale:* SwiftData is Apple's built-in persistence for SwiftUI apps and needs no dependency. The store only holds public data (no private keys), so an app-container file is acceptable under §11. Trust must not leave the device or depend on a cloud service (§7). This is a macOS storage choice and is not part of the cross-platform contract; Android picks its own storage.
 - _Still open:_ Noise Protocol Framework is the preferred candidate for secure sessions but is not finalized (pattern, cipher and hash are not chosen yet).
