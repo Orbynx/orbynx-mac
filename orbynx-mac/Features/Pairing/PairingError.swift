@@ -24,6 +24,8 @@ nonisolated enum PairingError: Error, Equatable, Sendable {
     /// The pairing was cancelled on this device (by the user, or because a
     /// new pairing replaced it) before it completed.
     case cancelled
+    /// A QR pairing payload is malformed or uses an unsupported version.
+    case invalidPayload
 }
 
 extension PairingError {
@@ -59,6 +61,8 @@ extension PairingError: LocalizedError {
             return "Pairing was rejected."
         case .cancelled:
             return "Pairing was cancelled."
+        case .invalidPayload:
+            return "The pairing code is invalid."
         }
     }
 }
