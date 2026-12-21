@@ -233,9 +233,10 @@ Read this section before you change a module. Update it in the same change whene
 
 ```
 orbynx-mac/
+  App/                 app shell: root view, routing, launch animation
   Security/            crypto + key storage (no feature logic)
-  Features/<Name>/     one folder per feature (Pairing, ...)
-  Shared/              cross-feature, non-crypto utilities
+  Features/<Name>/     one folder per feature (Pairing, Devices, Appearance, ...)
+  Shared/              cross-feature, non-crypto utilities (incl. UI theme)
 orbynx-macTests/       mirrors the source folders
 scripts/test.sh        test runner (see below)
 ```
@@ -280,6 +281,8 @@ Not implemented yet:
 | `PairingSessionManager.swift` | Creates and tracks sessions, enforces transitions and expiry, validates remote input, and derives the shared secret. |
 | `PairingService.swift` | The flow coordinator (`@Observable`, MainActor). It is the **only** entry point for the UI and the network layer. |
 | `PairingError.swift` | Pairing errors, plus mapping from `KeyAgreementError`. |
+| `PairingPayload.swift` | The QR payload of a session: encodes it as an `orbynx://pair` URI, and decodes/validates one (pins the format in tests). |
+| `LinkDeviceView.swift` | "Link New Device" screen: starts a session through `PairingService`, shows its QR code, countdown and expired/error states. Cancels the session when it leaves the screen. |
 
 State machine:
 
@@ -305,6 +308,19 @@ info = UTF-8 "orbynx/pairing/v1"
 out  = 32 bytes, HKDF-SHA256
 ```
 
+Contract Android must match (QR payload, version 1):
+
+```
+orbynx://pair?v=1&sid=<uuid>&host=<host>&port=<port>&pk=<key>&exp=<unix>
+```
+
+- `sid`: lowercase canonical UUID. `port`: decimal 1–65535, no leading zeros. `exp`: whole Unix seconds, rounded down.
+- `host`: UTF-8 bytes outside `[A-Za-z0-9-._~]` percent-encoded as uppercase `%XX`. Decoders reject other escapes.
+- `pk`: the session's 32-byte raw X25519 **ephemeral** public key, base64url without padding (43 chars).
+- Written in that order. Decoders accept any order, reject a missing or repeated parameter, and ignore unknown ones. A meaning change needs a new `v`.
+- Golden vector: `PairingPayloadTests.golden`. Android must encode and decode it identically.
+- The QR code uses error correction Q (`QRCodeMatrix`).
+
 Invariants:
 - Each session uses a fresh **ephemeral** key pair, never the long-term identity. The ephemeral private key and the secret stay in memory only.
 - One session at a time: `startPairing` cancels the previous one. Requests and approvals for any session other than the current one throw `sessionNotFound`.
@@ -315,20 +331,54 @@ Invariants:
 - Don't call `PairingSessionManager` from views or networking. Go through `PairingService`.
 
 Not implemented yet:
-- Encoding the QR payload (the session has the fields, but there is no serializer).
-- The network listener and transport.
+- The network listener and transport. `LinkDeviceView.listenerPort` (47000) is a placeholder, and the QR host is the Mac's first active IPv4 address (`LocalNetworkAddress`).
 - Noise handshake integration.
 - User-facing fingerprint or SAS confirmation.
 - Persisting the trusted device after approval.
-- Pairing UI (`ContentView` is still the template).
+- The QR payload does not carry the Mac's long-term identity or device name yet.
+- The approval screen (the `verifying` state only shows a status line).
+
+### Devices (`orbynx-mac/Features/Devices/`)
+
+| File | Responsibility |
+|---|---|
+| `LinkedDevice.swift` | UI model of a linked device (fields follow §8) and `LinkedDevice.mocks`. |
+| `DevicesView.swift` | Home screen: device cards with status and fingerprint, empty state, and the Link New Device button. |
+
+Not implemented yet: the list shows `LinkedDevice.mocks`. It must read from the trusted-device store once that exists.
+
+### Appearance (`orbynx-mac/Features/Appearance/`)
+
+| File | Responsibility |
+|---|---|
+| `ThemeGalleryView.swift` | Theme gallery sheet: a live mini preview of every palette. Choosing one applies it right away through `ThemeStore`. |
+
+### App (`orbynx-mac/App/`)
+
+| File | Responsibility |
+|---|---|
+| `RootView.swift` | Splash, then routes between Devices and Link New Device. Owns the single `PairingService`. The header shows this Mac's identity fingerprint and the Themes button (⇧⌘T), which opens the theme gallery. |
+| `SplashView.swift` | The launch animation (shortened when Reduce Motion is on). |
 
 ### Shared (`orbynx-mac/Shared/`)
 
 | File | Responsibility |
 |---|---|
 | `Concurrency/Mutex+Dictionary.swift` | `Mutex.updateValue(forKey:ifMissing:_:)`: an atomic lookup, in-place mutation and write-back on a `Mutex<[Key: Element]>`. |
+| `QRCode/QRCodeMatrix.swift` | Encodes text as a QR module grid (Core Image, ISO/IEC 18004), quiet zone trimmed. |
+| `Networking/LocalNetworkAddress.swift` | This Mac's primary non-loopback, non-link-local IPv4 address. |
+| `UI/Theme.swift` | Light-only design tokens: the selected palette's accent and ink, shared neutrals and status colors, type, card style, and button styles. |
+| `UI/ThemePalette.swift` | The four palettes (Obsidian is the default, then Emerald, Sapphire and Copper) and `ThemeStore`, which saves the choice in user defaults under `orbynx.theme`. |
+| `UI/QRCodeView.swift` | Draws a `QRCodeMatrix` with rounded modules. A test checks that the styled rendering still scans back to the payload. |
+| `UI/OrbitMark.swift` | The animated Orbynx logo mark. |
 
-Invariants:
+Theme invariants:
+- Views read accent colors through `Theme` (`Theme.primary`, `Theme.accent`, ...), never as hard-coded values, so they follow the selected palette. `Theme` reads the `@Observable` `ThemeStore.shared`, so a view redraws when the palette changes.
+- A view that previews a specific palette (the gallery, `OrbitMark(palette:)`) takes the `ThemePalette` as a parameter.
+- Neutrals and status colors (connected, warning, danger) are the same in every palette.
+- Palette ids are saved, so never rename one. An unknown saved id falls back to the default.
+
+Mutex invariants:
 - The whole update runs under a single lock acquisition, and the body must not block.
 - Changes are **written back even if the body throws**. `PairingSessionManager` relies on this to keep a `failed` or `expired` state that is recorded just before an error is thrown. Changing this would let a failed session be retried.
 
@@ -338,4 +388,5 @@ Record confirmed technical decisions here (date, decision, rationale).
 
 - **2026-12-21: The long-term device identity is an X25519 key pair.** The public key is exchanged as its 32 raw bytes. The fingerprint is the lowercase hex SHA-256 of those 32 bytes. The private key is stored as 32 raw bytes in the data-protection keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. *Rationale:* X25519 (RFC 7748) is the static key type used by Noise `_25519_` handshakes, so the identity can serve as a Noise static key directly. It is also available on Android. Raw 32-byte keys need no extra encoding to stay compatible across platforms. Keeping the key on this device only meets the "never store private keys in ordinary files" rule (§11).
 - **2026-12-21: The pairing shared secret is derived with HKDF-SHA256 from an X25519 key agreement against a per-session ephemeral key.** Inputs: `ikm = X25519(Mac ephemeral private, Android public)`, `salt = 16 raw bytes of sessionId (UUID)`, `info = UTF-8 "orbynx/pairing/v1"`, output 32 bytes. Remote keys that are not 32 bytes or that match our own key are rejected, and so is an all-zero X25519 result. *Rationale:* it uses only standard primitives (RFC 7748, RFC 5869) that Android can reproduce exactly. The session-id salt binds the secret to one pairing session, which prevents reuse or replay across sessions. The versioned `info` string lets the derivation change later without the two versions being confused. Any change to these inputs must ship on macOS and Android together.
+- **2026-12-21: The pairing QR payload is a versioned `orbynx://pair?...` URI** (format in "Pairing" above). *Rationale:* a URI is plain text any QR scanner reads, a custom scheme lets the Android scanner reject unrelated codes (and could open the app from the system camera later), and Android parses it with standard URI tools. Base64url and strict percent-encoding keep each value to one canonical form. The payload only carries public data: the ephemeral public key, endpoint, session id and expiry. Changes ship on macOS and Android together, behind a new `v`.
 - _Still open:_ Noise Protocol Framework is the preferred candidate for secure sessions but is not finalized (pattern, cipher and hash are not chosen yet).
