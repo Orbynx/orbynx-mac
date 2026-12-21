@@ -225,8 +225,117 @@ No architecture, language, library, or implementation strategy is mandatory unle
 
 **Primary goal: build a secure, reliable, cross-platform foundation for connecting and communicating between a user's personal devices.**
 
+## 14. Current Implementation
+
+Read this section before you change a module. Update it in the same change whenever a module gains, loses or changes a responsibility or a cross-platform contract.
+
+### Layout and conventions
+
+```
+orbynx-mac/
+  Security/            crypto + key storage (no feature logic)
+  Features/<Name>/     one folder per feature (Pairing, ...)
+  Shared/              cross-feature, non-crypto utilities
+orbynx-macTests/       mirrors the source folders
+scripts/test.sh        test runner (see below)
+```
+
+- The default actor isolation is MainActor. Domain and crypto types are marked `nonisolated` and `Sendable`.
+- Errors use typed `throws(...)`, with one error enum per layer. Every error enum conforms to `LocalizedError`.
+- Shared mutable state lives in `Synchronization.Mutex`, not in actors or locks.
+- Tests use Swift Testing (`@Test`). Run them with `scripts/test.sh`, which runs everything, or narrow it: `scripts/test.sh Security`, `scripts/test.sh PairingServiceTests`, `scripts/test.sh PairingServiceTests/<test>`, `scripts/test.sh --list`.
+
+### Security (`orbynx-mac/Security/`)
+
+| File | Responsibility |
+|---|---|
+| `DeviceIdentity.swift` | Long-term identity: an X25519 key pair (CryptoKit `Curve25519.KeyAgreement`) and its fingerprint. |
+| `DeviceIdentityManager.swift` | Loads the identity from the Keychain, or creates and stores it on first use. Caches it in memory. |
+| `KeychainStore.swift` | Minimal generic-password Keychain wrapper with save, load, update and delete. |
+| `KeyAgreement.swift` | X25519 key agreement followed by HKDF-SHA256. Parses and validates remote public keys. |
+| `SecurityErrors.swift` | `KeychainError`, `KeyAgreementError`, `DeviceIdentityError`. |
+
+Contracts Android must match:
+- Identity key: X25519, exchanged as its **32-byte raw public key**. X25519 was chosen because it is the Noise `_25519_` static key type.
+- Fingerprint: the **lowercase hex SHA-256 of the 32-byte raw public key**.
+
+Invariants:
+- The private key is stored as 32 raw bytes in the data-protection keychain. Service is `com.orbynx.identity`, account is `device-identity.x25519.private`, and access is `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so the key is never synced or migrated.
+- If the stored key is corrupted, loading throws `invalidKeyData`. It is **never** silently regenerated. On a `duplicateItem` race, the manager uses the key that was stored first.
+- `KeyAgreement` rejects keys that are not 32 bytes, our own public key sent back (reflected), and an all-zero shared secret (RFC 7748 §6.1). The caller supplies the salt and info.
+- The data-protection keychain needs the `keychain-access-groups` entitlement (`orbynx-mac.entitlements`). Without it, `SecItem*` calls fail with -34018.
+
+Not implemented yet:
+- Noise handshake and transport.
+- Trusted-device store.
+- Revocation.
+- Detection of a changed remote identity.
+
+### Pairing (`orbynx-mac/Features/Pairing/`)
+
+| File | Responsibility |
+|---|---|
+| `PairingState.swift` | The state machine and its legal transitions. |
+| `PairingSession.swift` | A single-use session (id, created/expires, endpoint, ephemeral key pair, remote fields) and `PairingEndpoint`, which validates host and port. |
+| `PairingSessionManager.swift` | Creates and tracks sessions, enforces transitions and expiry, validates remote input, and derives the shared secret. |
+| `PairingService.swift` | The flow coordinator (`@Observable`, MainActor). It is the **only** entry point for the UI and the network layer. |
+| `PairingError.swift` | Pairing errors, plus mapping from `KeyAgreementError`. |
+
+State machine:
+
+```
+waitingForDevice → exchangingKeys → verifying → paired
+any non-completed state → expired | failed
+paired, expired, failed = completed (terminal; never reusable)
+```
+
+Service API:
+- `startPairing(endpoint:)` puts the session in `waitingForDevice`, ready for the QR code.
+- `handleIncomingPairing(sessionId:remoteDeviceId:remotePublicKey:)` runs key agreement and moves the session to `verifying`.
+- `approvePairing(sessionId:)` moves it to `paired` and returns the shared secret.
+- `rejectPairing(sessionId:)` moves it to `failed(.rejectedByUser)`.
+- `cancelPairing()` returns to idle.
+
+Contract Android must match (shared secret):
+
+```
+ikm  = X25519(Mac ephemeral private key, Android public key)
+salt = 16 raw bytes of sessionId (UUID)
+info = UTF-8 "orbynx/pairing/v1"
+out  = 32 bytes, HKDF-SHA256
+```
+
+Invariants:
+- Each session uses a fresh **ephemeral** key pair, never the long-term identity. The ephemeral private key and the secret stay in memory only.
+- One session at a time: `startPairing` cancels the previous one. Requests and approvals for any session other than the current one throw `sessionNotFound`.
+- Finished sessions are removed from the manager, so a replayed message gets `sessionNotFound`.
+- The default TTL is 120 s. Expiry is applied whenever a session is read, and a timer also moves the UI to `expired` on time. Tests inject a fake clock through `waitUntil` and `now`.
+- `PairingService.currentSession` never contains `sharedSecret`. Only `approvePairing` returns it. The secret is cleared when a session fails or expires.
+- Remote input is untrusted. The device id must be ASCII `[A-Za-z0-9-_.]` and at most 128 characters. The public key is validated by `KeyAgreement`. Invalid input fails the session for good.
+- Don't call `PairingSessionManager` from views or networking. Go through `PairingService`.
+
+Not implemented yet:
+- Encoding the QR payload (the session has the fields, but there is no serializer).
+- The network listener and transport.
+- Noise handshake integration.
+- User-facing fingerprint or SAS confirmation.
+- Persisting the trusted device after approval.
+- Pairing UI (`ContentView` is still the template).
+
+### Shared (`orbynx-mac/Shared/`)
+
+| File | Responsibility |
+|---|---|
+| `Concurrency/Mutex+Dictionary.swift` | `Mutex.updateValue(forKey:ifMissing:_:)`: an atomic lookup, in-place mutation and write-back on a `Mutex<[Key: Element]>`. |
+
+Invariants:
+- The whole update runs under a single lock acquisition, and the body must not block.
+- Changes are **written back even if the body throws**. `PairingSessionManager` relies on this to keep a `failed` or `expired` state that is recorded just before an error is thrown. Changing this would let a failed session be retried.
+
 ## Decisions Log
 
 Record confirmed technical decisions here (date, decision, rationale).
 
-- _None recorded yet._ (Noise Protocol Framework is the preferred candidate but not yet finalized.)
+- **2026-12-21: The long-term device identity is an X25519 key pair.** The public key is exchanged as its 32 raw bytes. The fingerprint is the lowercase hex SHA-256 of those 32 bytes. The private key is stored as 32 raw bytes in the data-protection keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. *Rationale:* X25519 (RFC 7748) is the static key type used by Noise `_25519_` handshakes, so the identity can serve as a Noise static key directly. It is also available on Android. Raw 32-byte keys need no extra encoding to stay compatible across platforms. Keeping the key on this device only meets the "never store private keys in ordinary files" rule (§11).
+- **2026-12-21: The pairing shared secret is derived with HKDF-SHA256 from an X25519 key agreement against a per-session ephemeral key.** Inputs: `ikm = X25519(Mac ephemeral private, Android public)`, `salt = 16 raw bytes of sessionId (UUID)`, `info = UTF-8 "orbynx/pairing/v1"`, output 32 bytes. Remote keys that are not 32 bytes or that match our own key are rejected, and so is an all-zero X25519 result. *Rationale:* it uses only standard primitives (RFC 7748, RFC 5869) that Android can reproduce exactly. The session-id salt binds the secret to one pairing session, which prevents reuse or replay across sessions. The versioned `info` string lets the derivation change later without the two versions being confused. Any change to these inputs must ship on macOS and Android together.
+- _Still open:_ Noise Protocol Framework is the preferred candidate for secure sessions but is not finalized (pattern, cipher and hash are not chosen yet).
