@@ -21,7 +21,7 @@ import Synchronization
 nonisolated final class PairingSessionManager: Sendable {
     static let defaultTimeToLive: TimeInterval = 120
     static let sharedSecretInfo = Data("orbynx/pairing/v1".utf8)
-    static let maxDeviceIdLength = 128
+    static let maxDeviceIdLength = DeviceIdentifier.maxLength
 
     private let timeToLive: TimeInterval
     private let now: @Sendable () -> Date
@@ -185,11 +185,7 @@ nonisolated final class PairingSessionManager: Sendable {
     }
 
     private static func validateDeviceId(_ id: String) throws(PairingError) -> String {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
-        guard !id.isEmpty,
-              id.count <= maxDeviceIdLength,
-              id.unicodeScalars.allSatisfy({ $0.isASCII && allowed.contains($0) })
-        else { throw .invalidRemoteDeviceId }
+        guard DeviceIdentifier.isValid(id) else { throw .invalidRemoteDeviceId }
         return id
     }
 }
