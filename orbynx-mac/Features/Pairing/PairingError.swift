@@ -21,6 +21,9 @@ nonisolated enum PairingError: Error, Equatable, Sendable {
     case keyAgreementFailed
     /// The user declined the pairing request.
     case rejectedByUser
+    /// The pairing was cancelled on this device (by the user, or because a
+    /// new pairing replaced it) before it completed.
+    case cancelled
 }
 
 extension PairingError {
@@ -54,6 +57,8 @@ extension PairingError: LocalizedError {
             return "Key agreement with the remote device failed."
         case .rejectedByUser:
             return "Pairing was rejected."
+        case .cancelled:
+            return "Pairing was cancelled."
         }
     }
 }

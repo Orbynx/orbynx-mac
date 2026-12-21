@@ -11,8 +11,7 @@ import Synchronization
 /// - derive the session's shared secret with the remote device using
 ///   `KeyAgreement` (X25519 + HKDF-SHA256).
 ///
-/// Intended to be used by `PairingService` (not yet implemented); views
-/// should not call this directly.
+/// Used by `PairingService`; views should not call this directly.
 ///
 /// Shared secret derivation (must match Android):
 ///   ikm  = X25519(localEphemeralPrivate, remotePublic)
