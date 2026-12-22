@@ -34,6 +34,12 @@ nonisolated final class DeviceIdentityManager: Sendable {
         try loadOrCreateIdentity().privateKey
     }
 
+    /// The private key as its 32 raw bytes, for the Noise library only.
+    /// Never log, store or send them.
+    func getPrivateKeyBytes() throws(DeviceIdentityError) -> Data {
+        try loadOrCreateIdentity().privateKey.rawRepresentation
+    }
+
     // MARK: - Private
 
     private func loadOrCreateFromStore() throws(DeviceIdentityError) -> DeviceIdentity {

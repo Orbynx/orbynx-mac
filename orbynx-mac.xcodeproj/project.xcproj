@@ -10,6 +10,12 @@
       "Base",
     ],
   },
+  "packages": [
+    {
+      "kind": "local",
+      "path": "../orbynx-noise/packages/apple",
+    },
+  ],
   "files": [
     { "kind": "folder", "path": "orbynx-mac", "target-membership": [ "orbynx-mac" ] },
     { "kind": "folder", "path": "orbynx-macTests", "target-membership": [ "orbynx-macTests" ] },
@@ -32,6 +38,13 @@
         "compile-sources",
         "frameworks",
         "resources",
+      ],
+      "package-product-members": [
+        {
+          "package": "apple",
+          "product-name": "OrbynxNoise",
+          "build-phase": { "build-phase": "frameworks" },
+        },
       ],
       "build-settings": {
         "CODE_SIGN_ENTITLEMENTS": "orbynx-mac/orbynx-mac.entitlements",

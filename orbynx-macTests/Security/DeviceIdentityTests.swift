@@ -50,4 +50,25 @@ struct DeviceIdentityTests {
         #expect(a.publicKeyData != b.publicKeyData)
         #expect(a.fingerprint != b.fingerprint)
     }
+
+    /// The low-order points of Curve25519, as X25519 public keys.
+    static let lowOrderKeys: [Data] = [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+        "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    ].map { hex in
+        Data(stride(from: 0, to: 64, by: 2).map { UInt8(hex.dropFirst($0).prefix(2), radix: 16)! })
+    }
+
+    @Test func publicKeysThatIdentifyNobodyAreInvalid() {
+        for key in Self.lowOrderKeys {
+            #expect(!DeviceIdentity.isValidPublicKey(key), "\(TestLog.hex(key))")
+        }
+        for count in [0, 31, 33] { #expect(!DeviceIdentity.isValidPublicKey(Data(repeating: 9, count: count))) }
+        for _ in 0..<20 { #expect(DeviceIdentity.isValidPublicKey(DeviceIdentity.generate().publicKeyData)) }
+    }
 }

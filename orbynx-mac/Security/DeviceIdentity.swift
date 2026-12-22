@@ -27,6 +27,20 @@ nonisolated struct DeviceIdentity: Sendable {
     /// Raw 32-byte public key (the shareable cross-platform representation).
     var publicKeyData: Data { publicKey.rawRepresentation }
 
+    /// Whether `data` is a raw public key that can identify a device: 32 bytes,
+    /// and not a low-order point.
+    ///
+    /// X25519 with a low-order point gives zero for every private key, so
+    /// anyone could pass a handshake with it (RFC 7748 §6.1). The Noise
+    /// library does not refuse these keys.
+    static func isValidPublicKey(_ data: Data) -> Bool {
+        guard data.count == 32,
+              let key = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: data),
+              let secret = try? Curve25519.KeyAgreement.PrivateKey().sharedSecretFromKeyAgreement(with: key)
+        else { return false }
+        return secret.withUnsafeBytes { bytes in bytes.contains { $0 != 0 } }
+    }
+
     /// SHA-256 fingerprint (lowercase hex) of a raw X25519 public key.
     static func fingerprint(of publicKey: Curve25519.KeyAgreement.PublicKey) -> String {
         fingerprint(ofPublicKeyData: publicKey.rawRepresentation)
