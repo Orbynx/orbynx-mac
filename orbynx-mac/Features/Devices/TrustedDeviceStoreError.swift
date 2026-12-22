@@ -8,8 +8,6 @@ nonisolated enum TrustedDeviceStoreError: Error, Equatable, Sendable {
     case invalidPublicKey
     /// A text field is empty, too long or contains control characters.
     case invalidField(String)
-    /// This device is already trusted with the same identity.
-    case alreadyTrusted(deviceId: String)
     /// This device id is trusted with a different public key. Never accept
     /// this as a normal reconnection: the device must be revoked and paired
     /// again.
@@ -31,8 +29,6 @@ extension TrustedDeviceStoreError: LocalizedError {
             "The device's public key is invalid."
         case .invalidField(let field):
             "The device's \(field) is invalid."
-        case .alreadyTrusted(let deviceId):
-            "Device \(deviceId) is already linked."
         case .identityChanged(let deviceId):
             "Device \(deviceId) presented a different identity than the one it was linked with."
         case .identityInUse(let deviceId):

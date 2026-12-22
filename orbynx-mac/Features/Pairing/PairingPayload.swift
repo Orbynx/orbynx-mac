@@ -2,15 +2,16 @@ import Foundation
 
 /// What the Mac puts in the pairing QR code, and the text encoding of it.
 ///
-/// The Android app scans the code, connects to `endpoint`, and runs key
-/// agreement against `publicKey` (the session's **ephemeral** key, never the
-/// long-term identity). Nothing in the payload is secret.
+/// The Android app scans the code, connects to `endpoint`, and runs the Noise
+/// handshake with the Mac that holds `publicKey`: this Mac's **long-term**
+/// identity key. Nothing in the payload is secret.
 ///
-/// Wire format, version 1 (must match Android exactly):
+/// Wire format, version 2 (must match Android exactly):
 ///
-///     orbynx://pair?v=1&sid=<uuid>&host=<host>&port=<port>&pk=<key>&exp=<unix>
+///     orbynx://pair?v=2&sid=<uuid>&host=<host>&port=<port>&pk=<key>&exp=<unix>
 ///
-/// - `v`: payload version, decimal. Only `1` exists.
+/// - `v`: payload version, decimal. Only `2` is accepted. In version 1, `pk` was
+///   a temporary key.
 /// - `sid`: the session id, lowercase canonical UUID (36 chars).
 /// - `host`: the listener host. Every byte of its UTF-8 form outside
 ///   `[A-Za-z0-9-._~]` is percent-encoded as `%XX` (uppercase hex), so an
@@ -25,7 +26,7 @@ import Foundation
 /// parameters it does not know. Any change to the meaning of a field needs a
 /// new `v`.
 nonisolated struct PairingPayload: Equatable, Sendable {
-    static let currentVersion = 1
+    static let currentVersion = 2
     static let scheme = "orbynx"
     static let action = "pair"
     static let publicKeyLength = 32
@@ -33,7 +34,7 @@ nonisolated struct PairingPayload: Equatable, Sendable {
     let version: Int
     let sessionId: UUID
     let endpoint: PairingEndpoint
-    /// Raw 32-byte X25519 ephemeral public key of the session.
+    /// This Mac's raw 32-byte X25519 identity key.
     let publicKey: Data
     /// Whole seconds; sub-second precision is dropped by the encoding.
     let expiresAt: Date
@@ -62,7 +63,7 @@ nonisolated struct PairingPayload: Equatable, Sendable {
         self.version = Self.currentVersion
         self.sessionId = session.sessionId
         self.endpoint = session.endpoint
-        self.publicKey = session.localPublicKeyData
+        self.publicKey = session.localPublicKey
         self.expiresAt = Date(timeIntervalSince1970: session.expiresAt.timeIntervalSince1970.rounded(.down))
     }
 

@@ -22,8 +22,10 @@ nonisolated enum PairingError: Error, Equatable, Sendable {
     /// The trusted-device store refused the device or failed: for example
     /// it is already linked, or its id is linked with a different identity.
     case trustedDeviceStore(TrustedDeviceStoreError)
-    /// X25519 key agreement or key derivation failed.
-    case keyAgreementFailed
+    /// The user of the phone said that the codes don't match.
+    case declinedOnPhone
+    /// The phone disconnected before pairing finished.
+    case connectionLost
     /// The user declined the pairing request.
     case rejectedByUser
     /// The pairing was cancelled on this device (by the user, or because a
@@ -31,16 +33,6 @@ nonisolated enum PairingError: Error, Equatable, Sendable {
     case cancelled
     /// A QR pairing payload is malformed or uses an unsupported version.
     case invalidPayload
-}
-
-extension PairingError {
-    /// Maps a security-layer key agreement error to its pairing error.
-    nonisolated init(_ error: KeyAgreementError) {
-        switch error {
-        case .invalidPublicKey: self = .invalidRemotePublicKey
-        case .agreementFailed: self = .keyAgreementFailed
-        }
-    }
 }
 
 extension PairingError: LocalizedError {
@@ -64,8 +56,10 @@ extension PairingError: LocalizedError {
             return "The remote device's name, model or operating system is invalid."
         case .trustedDeviceStore(let error):
             return error.localizedDescription
-        case .keyAgreementFailed:
-            return "Key agreement with the remote device failed."
+        case .declinedOnPhone:
+            return "Pairing was declined on the phone."
+        case .connectionLost:
+            return "The phone disconnected before pairing finished."
         case .rejectedByUser:
             return "Pairing was rejected."
         case .cancelled:

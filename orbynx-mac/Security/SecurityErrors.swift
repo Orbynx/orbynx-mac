@@ -37,25 +37,6 @@ extension KeychainError: LocalizedError {
     }
 }
 
-/// Errors raised by `KeyAgreement`.
-nonisolated enum KeyAgreementError: Error, Equatable, Sendable {
-    /// Public key is not a valid 32-byte X25519 key, or reflects our own key.
-    case invalidPublicKey
-    /// X25519 failed or produced an all-zero (low-order) result.
-    case agreementFailed
-}
-
-extension KeyAgreementError: LocalizedError {
-    nonisolated var errorDescription: String? {
-        switch self {
-        case .invalidPublicKey:
-            return "The public key is invalid."
-        case .agreementFailed:
-            return "Key agreement failed."
-        }
-    }
-}
-
 /// Errors raised while loading or creating the device identity.
 nonisolated enum DeviceIdentityError: Error, Equatable, Sendable {
     /// Stored private key bytes could not be decoded into a valid key.

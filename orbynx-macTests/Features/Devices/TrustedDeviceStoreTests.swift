@@ -102,14 +102,14 @@ struct TrustedDeviceStoreTests {
 
     // MARK: - Pinned identity
 
-    @Test func rejectsSameDeviceTwice() throws {
+    @Test func linkingTheSameDeviceAgainUpdatesItsDetails() throws {
         let store = try makeStore()
         let key = Self.newKey()
-        try add(store, id: "android-1", key: key)
-        #expect(throws: TrustedDeviceStoreError.alreadyTrusted(deviceId: "android-1")) {
-            try add(store, id: "android-1", key: key)
-        }
-        #expect(store.devices.count == 1)
+        let first = try add(store, id: "android-1", key: key)
+        let again = try add(store, id: "android-1", name: "Renamed", key: key)
+        #expect(again.name == "Renamed")
+        #expect(again.fingerprint == first.fingerprint)
+        #expect(store.devices == [again])
     }
 
     @Test func rejectsKnownDeviceWithChangedIdentity() throws {
@@ -156,9 +156,7 @@ struct TrustedDeviceStoreTests {
         #expect(store.devices.isEmpty)
 
         try add(store, id: "android-1", key: key)
-        #expect(throws: TrustedDeviceStoreError.alreadyTrusted(deviceId: "android-1")) {
-            try store.checkCanTrust(deviceId: "android-1", publicKey: key)
-        }
+        try store.checkCanTrust(deviceId: "android-1", publicKey: key)
         #expect(throws: TrustedDeviceStoreError.identityChanged(deviceId: "android-1")) {
             try store.checkCanTrust(deviceId: "android-1", publicKey: Self.newKey())
         }

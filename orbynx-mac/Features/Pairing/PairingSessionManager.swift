@@ -1,26 +1,23 @@
-import CryptoKit
 import Foundation
 import Synchronization
 
 /// Creates and tracks QR pairing sessions and drives their state machine.
 ///
 /// Responsibilities:
-/// - create sessions with a fresh ephemeral X25519 key pair and expiry,
+/// - create sessions with an id and an expiry time,
 /// - look up sessions,
-/// - enforce legal `PairingState` transitions and expiry,
-/// - derive the session's shared secret with the remote device using
-///   `KeyAgreement` (X25519 + HKDF-SHA256).
+/// - enforce legal `PairingState` transitions, single use and expiry,
+/// - validate what a device reports about itself.
+///
+/// It is the validator for sessions: every action checks the id, the time
+/// and the state in one locked step. A session is valid only while
+/// `expiresAt - now > 0`, by this Mac's clock.
 ///
 /// Used by `PairingService`; views should not call this directly.
-///
-/// Shared secret derivation (must match Android):
-///   ikm  = X25519(localEphemeralPrivate, remotePublic)
-///   salt = 16 raw bytes of `sessionId` (UUID)
-///   info = UTF-8 "orbynx/pairing/v1"
-///   out  = 32 bytes, HKDF-SHA256
 nonisolated final class PairingSessionManager: Sendable {
     static let defaultTimeToLive: TimeInterval = 120
-    static let sharedSecretInfo = Data("orbynx/pairing/v1".utf8)
+    /// The least time users get to compare the codes after a phone arrived.
+    static let approvalTime: TimeInterval = 60
     static let maxDeviceIdLength = DeviceIdentifier.maxLength
 
     private let timeToLive: TimeInterval
@@ -39,14 +36,14 @@ nonisolated final class PairingSessionManager: Sendable {
 
     /// Creates a new session in the `waitingForDevice` state, ready for its
     /// QR code to be shown. `endpoint` must already be listening.
-    func createSession(endpoint: PairingEndpoint) throws(PairingError) -> PairingSession {
+    func createSession(endpoint: PairingEndpoint, localPublicKey: Data) throws(PairingError) -> PairingSession {
         guard timeToLive > 0 else { throw .invalidTimeToLive }
         let createdAt = now()
         let session = PairingSession(
             createdAt: createdAt,
             expiresAt: createdAt.addingTimeInterval(timeToLive),
             endpoint: endpoint,
-            localKeyPair: KeyAgreement.generateKeyPair()
+            localPublicKey: localPublicKey
         )
         sessions.withLock { $0[session.sessionId] = session }
         return session
@@ -77,19 +74,17 @@ nonisolated final class PairingSessionManager: Sendable {
 
     // MARK: - State transitions
 
-    /// Android connected with its identity: performs key agreement and moves
+    /// A phone finished the Noise handshake and named this session:
     /// `waitingForDevice → exchangingKeys → verifying`.
     ///
-    /// `remotePublicKey` is the device's long-term identity key. It is used
-    /// for key agreement here and pinned as the trusted identity on approval.
-    ///
-    /// On invalid input the session moves to `failed` and cannot be reused.
+    /// The session must be unexpired and unused. Invalid input fails it for good.
     @discardableResult
     func receiveRemoteDevice(
         sessionId: UUID,
         remoteDeviceId: String,
         remotePublicKey: Data,
-        remoteDetails: DeviceDetails
+        remoteDetails: DeviceDetails,
+        verificationCode: String
     ) throws(PairingError) -> PairingSession {
         try sessions.updateValue(forKey: sessionId, ifMissing: .sessionNotFound(sessionId)) { (session) throws(PairingError) in
             try ensureNotExpired(&session)
@@ -102,26 +97,15 @@ nonisolated final class PairingSessionManager: Sendable {
                 } catch {
                     throw .invalidRemoteDeviceDetails
                 }
-                let publicKey: Curve25519.KeyAgreement.PublicKey
-                let secret: SymmetricKey
-                do throws(KeyAgreementError) {
-                    publicKey = try KeyAgreement.parsePublicKey(
-                        remotePublicKey,
-                        rejecting: session.localKeyPair.publicKey
-                    )
-                    secret = try KeyAgreement.deriveSymmetricKey(
-                        privateKey: session.localKeyPair,
-                        publicKey: publicKey,
-                        salt: session.sessionId.rawBytes,
-                        info: Self.sharedSecretInfo
-                    )
-                } catch {
-                    throw PairingError(error)
+                guard DeviceIdentity.isValidPublicKey(remotePublicKey), remotePublicKey != session.localPublicKey else {
+                    throw .invalidRemotePublicKey
                 }
                 session.remoteDeviceId = deviceId
-                session.remotePublicKey = publicKey
                 session.remoteDetails = details
-                session.sharedSecret = secret
+                session.remotePublicKey = remotePublicKey
+                session.verificationCode = verificationCode
+                // The code was scanned in time. Comparing takes a moment too.
+                session.expiresAt = max(session.expiresAt, now().addingTimeInterval(Self.approvalTime))
                 try Self.transition(&session, to: .verifying)
             } catch {
                 Self.fail(&session, reason: error)
@@ -131,11 +115,46 @@ nonisolated final class PairingSessionManager: Sendable {
         }
     }
 
-    /// User approved: `verifying → paired`. The session is consumed.
+    /// This Mac's user approved: `verifying → approved`.
     @discardableResult
     func approve(sessionId: UUID) throws(PairingError) -> PairingSession {
         try sessions.updateValue(forKey: sessionId, ifMissing: .sessionNotFound(sessionId)) { (session) throws(PairingError) in
             try ensureNotExpired(&session)
+            try Self.transition(&session, to: .approved)
+            return session
+        }
+    }
+
+    /// The phone's user confirmed the code, before or after this Mac's user.
+    @discardableResult
+    func confirmFromPhone(sessionId: UUID) throws(PairingError) -> PairingSession {
+        try sessions.updateValue(forKey: sessionId, ifMissing: .sessionNotFound(sessionId)) { (session) throws(PairingError) in
+            try ensureNotExpired(&session)
+            guard session.state == .verifying || session.state == .approved else {
+                throw .invalidStateTransition(from: session.state, to: .approved)
+            }
+            session.phoneConfirmed = true
+            return session
+        }
+    }
+
+    /// Both users approved and the phone saved this Mac: checks the time once
+    /// more, runs `store`, then `approved → paired`. The session is consumed.
+    ///
+    /// An expired session throws `sessionExpired` and `store` never runs. The
+    /// time is not checked again after `store`: a stored device must not end
+    /// up with an expired session.
+    @discardableResult
+    func complete(
+        sessionId: UUID, store: (PairingSession) throws(PairingError) -> Void
+    ) throws(PairingError) -> PairingSession {
+        let approved = try sessions.updateValue(forKey: sessionId, ifMissing: .sessionNotFound(sessionId)) { (session) throws(PairingError) in
+            try ensureNotExpired(&session)
+            guard session.isApprovedByBoth else { throw .invalidStateTransition(from: session.state, to: .paired) }
+            return session
+        }
+        try store(approved)
+        return try sessions.updateValue(forKey: sessionId, ifMissing: .sessionNotFound(sessionId)) { (session) throws(PairingError) in
             try Self.transition(&session, to: .paired)
             return session
         }
@@ -166,7 +185,8 @@ nonisolated final class PairingSessionManager: Sendable {
     /// `sessionExpired`. The expired state is still saved because
     /// `updateValue` writes changes back even when the body throws.
     private func ensureNotExpired(_ session: inout PairingSession) throws(PairingError) {
-        if expireIfNeeded(&session) { throw .sessionExpired }
+        expireIfNeeded(&session)
+        if session.state == .expired { throw .sessionExpired }
     }
 
     /// Returns `true` if the session just became expired.
@@ -174,7 +194,6 @@ nonisolated final class PairingSessionManager: Sendable {
     private func expireIfNeeded(_ session: inout PairingSession) -> Bool {
         guard !session.state.isCompleted, session.isExpired(at: now()) else { return false }
         session.state = .expired
-        Self.clearSecrets(&session)
         return true
     }
 
@@ -188,22 +207,10 @@ nonisolated final class PairingSessionManager: Sendable {
     private static func fail(_ session: inout PairingSession, reason: PairingError) {
         session.state = .failed
         session.failure = reason
-        clearSecrets(&session)
-    }
-
-    private static func clearSecrets(_ session: inout PairingSession) {
-        session.sharedSecret = nil
     }
 
     private static func validateDeviceId(_ id: String) throws(PairingError) -> String {
         guard DeviceIdentifier.isValid(id) else { throw .invalidRemoteDeviceId }
         return id
-    }
-}
-
-private extension UUID {
-    /// The 16 raw UUID bytes, used as the HKDF salt.
-    nonisolated var rawBytes: Data {
-        withUnsafeBytes(of: uuid) { Data($0) }
     }
 }

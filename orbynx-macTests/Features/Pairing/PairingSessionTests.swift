@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Testing
 @testable import orbynx_mac
@@ -20,23 +19,22 @@ struct PairingSessionTests {
             createdAt: now,
             expiresAt: now.addingTimeInterval(60),
             endpoint: try PairingEndpoint(host: "mac.local", port: 47000),
-            localKeyPair: KeyAgreement.generateKeyPair()
+            localPublicKey: DeviceIdentity.generate().publicKeyData
         )
-        TestLog.log("sessionId = \(session.sessionId), localPublicKey = \(TestLog.hex(session.localPublicKeyData))")
+        TestLog.log("sessionId = \(session.sessionId), localPublicKey = \(TestLog.hex(session.localPublicKey))")
         #expect(session.state == .waitingForDevice)
-        #expect(session.sharedSecret == nil)
+        #expect(session.verificationCode == nil)
         #expect(session.remoteDeviceId == nil)
         #expect(session.remotePublicKey == nil)
-        #expect(session.localPublicKeyData.count == 32)
     }
 
-    @Test func expiryIsInclusiveOfExpiresAt() throws {
+    @Test func isValidOnlyWhileTimeIsLeft() throws {
         let now = Date()
         let session = PairingSession(
             createdAt: now,
             expiresAt: now.addingTimeInterval(60),
             endpoint: try PairingEndpoint(host: "mac.local", port: 47000),
-            localKeyPair: KeyAgreement.generateKeyPair()
+            localPublicKey: DeviceIdentity.generate().publicKeyData
         )
         #expect(!session.isExpired(at: now.addingTimeInterval(59.999)))
         #expect(session.isExpired(at: now.addingTimeInterval(60)))

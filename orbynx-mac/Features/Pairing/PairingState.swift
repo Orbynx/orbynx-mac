@@ -5,7 +5,7 @@ import Foundation
 /// The Mac creates the session and shows a QR code; the Android app scans
 /// it and connects. Normal flow:
 ///
-///     waitingForDevice → exchangingKeys → verifying → paired
+///     waitingForDevice → exchangingKeys → verifying → approved → paired
 ///
 /// A session starts in `waitingForDevice`: it is only created once the
 /// listener endpoint is known, so the QR code can be shown immediately.
@@ -17,11 +17,14 @@ nonisolated enum PairingState: String, Equatable, Hashable, Sendable, CaseIterab
     /// Session created and QR code shown; waiting for the Android device to
     /// connect. Initial state.
     case waitingForDevice
-    /// Remote device connected; keys are being exchanged/derived.
+    /// A device finished the secure handshake and named this session; its
+    /// details are being checked.
     case exchangingKeys
-    /// Shared secret established; waiting for the user to approve.
+    /// Both screens show the verification code; waiting for this Mac's user.
     case verifying
-    /// User approved; the remote device can be trusted. Completed.
+    /// This Mac's user said the codes match; waiting for the phone.
+    case approved
+    /// Both users approved and the device is stored. Completed.
     case paired
     /// Session timed out before completing. Completed.
     case expired
@@ -32,7 +35,7 @@ nonisolated enum PairingState: String, Equatable, Hashable, Sendable, CaseIterab
     var isCompleted: Bool {
         switch self {
         case .paired, .expired, .failed: true
-        case .waitingForDevice, .exchangingKeys, .verifying: false
+        case .waitingForDevice, .exchangingKeys, .verifying, .approved: false
         }
     }
 
@@ -44,7 +47,8 @@ nonisolated enum PairingState: String, Equatable, Hashable, Sendable, CaseIterab
             return true
         case (.waitingForDevice, .exchangingKeys),
              (.exchangingKeys, .verifying),
-             (.verifying, .paired):
+             (.verifying, .approved),
+             (.approved, .paired):
             return true
         default:
             return false

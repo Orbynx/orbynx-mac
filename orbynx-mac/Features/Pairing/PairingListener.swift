@@ -10,12 +10,9 @@ import os
 ///
 /// - **One device at a time.** While a connection is open, further ones
 ///   are closed straight away.
-/// - **Idle connections are dropped.** A connection that sends no complete
-///   frame within `idleTimeout` is closed.
-/// - **Test exchange only, for now.** Every frame received is sent back
-///   unchanged, so the Android app can check the round trip. The pairing
-///   handshake replaces this: nothing received here reaches
-///   `PairingService` yet, and nothing here is trusted.
+/// - **It only accepts connections.** `handle` (`PairingExchange.run` in the
+///   app) runs the protocol on each one, with its own timeouts. The
+///   connection is closed when `handle` returns or throws.
 ///
 /// Main-actor isolated (project default) and `@Observable`, so the Link
 /// screen can show `status` and `connectedPeer`.
@@ -40,7 +37,7 @@ final class PairingListener {
 
     @ObservationIgnored private let port: UInt16
     @ObservationIgnored private let localLinkOnly: Bool
-    @ObservationIgnored private let idleTimeout: Duration
+    @ObservationIgnored private let handle: (TCPConnection) async throws -> Void
     @ObservationIgnored private var listener: TCPListener?
     @ObservationIgnored private var startTask: Task<Result<UInt16, NetworkError>, Never>?
     @ObservationIgnored private var acceptTask: Task<Void, Never>?
@@ -55,11 +52,15 @@ final class PairingListener {
     ///   - port: the TCP port, or 0 for any free port (tests).
     ///   - localLinkOnly: accept only peers on the local link. Tests turn it
     ///     off to connect over loopback.
-    ///   - idleTimeout: how long a connection may go without a complete frame.
-    init(port: UInt16 = PairingListener.defaultPort, localLinkOnly: Bool = true, idleTimeout: Duration = .seconds(30)) {
+    ///   - handle: runs the protocol on a new connection, which it must
+    ///     start. Cancelled by `stop`.
+    init(
+        port: UInt16 = PairingListener.defaultPort, localLinkOnly: Bool = true,
+        handle: @escaping (TCPConnection) async throws -> Void
+    ) {
         self.port = port
         self.localLinkOnly = localLinkOnly
-        self.idleTimeout = idleTimeout
+        self.handle = handle
     }
 
     /// Starts listening, or returns the port if it is already listening or
@@ -171,43 +172,13 @@ final class PairingListener {
                 connectedPeer = nil
             }
         }
-        do throws(NetworkError) {
-            try await connection.start()
-            connectedPeer = connection.remoteAddress
-            Self.log.notice("Device connected from \(connection.remoteAddress)")
-            while true {
-                let message = try await connection.receive(timeout: idleTimeout)
-                Self.logTestMessage(message)
-                // Test exchange: echo the frame back. Replaced by the
-                // pairing handshake.
-                try await connection.send(message)
-            }
+        connectedPeer = connection.remoteAddress
+        Self.log.notice("Device connected from \(connection.remoteAddress)")
+        do {
+            try await handle(connection)
+            Self.log.notice("Device at \(connection.remoteAddress) linked")
         } catch {
             Self.log.notice("Connection from \(connection.remoteAddress) ended: \(error.localizedDescription, privacy: .public)")
         }
-    }
-
-    /// Logs a message of the test exchange. Debug builds log its text;
-    /// release builds only its size. Remove with the echo: messages of the
-    /// real protocol must never be logged.
-    private static func logTestMessage(_ message: Data) {
-        #if DEBUG
-        log.notice("Test message (\(message.count, privacy: .public) bytes): \(loggable(message), privacy: .public)")
-        #else
-        log.notice("Received \(message.count, privacy: .public) bytes")
-        #endif
-    }
-
-    /// `message` as one short log line. It is untrusted: control and other
-    /// non-ASCII characters are escaped, so it cannot fake log lines, and
-    /// bytes that are not UTF-8 are shown as hex.
-    static func loggable(_ message: Data, limit: Int = 200) -> String {
-        guard let text = String(data: message, encoding: .utf8) else {
-            let hex = message.prefix(limit / 2).map { String(format: "%02x", $0) }.joined()
-            return "0x" + hex + (message.count > limit / 2 ? "…" : "")
-        }
-        let scalars = text.unicodeScalars
-        let line = scalars.prefix(limit).map { $0.escaped(asASCII: true) }.joined()
-        return "\"" + line + "\"" + (scalars.count > limit ? "…" : "")
     }
 }

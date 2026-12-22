@@ -10,7 +10,7 @@ struct PairingPayloadTests {
     static let goldenKey = Data(0..<32)
     static let goldenExpiry = Date(timeIntervalSince1970: 1_798_000_000)
     static let golden =
-        "orbynx://pair?v=1&sid=6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b&host=192.168.1.10&port=47000"
+        "orbynx://pair?v=2&sid=6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b&host=192.168.1.10&port=47000"
         + "&pk=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&exp=1798000000"
 
     private func goldenPayload(host: String = "192.168.1.10") throws -> PairingPayload {
@@ -36,13 +36,13 @@ struct PairingPayloadTests {
 
     @Test func payloadFromSessionCarriesSessionFields() throws {
         let manager = PairingSessionManager()
-        let session = try manager.createSession(endpoint: PairingEndpoint(host: "10.0.0.2", port: 51000))
+        let session = try manager.createSession(endpoint: PairingEndpoint(host: "10.0.0.2", port: 51000), localPublicKey: Self.goldenKey)
         let payload = PairingPayload(session: session)
 
-        #expect(payload.version == 1)
+        #expect(payload.version == 2)
         #expect(payload.sessionId == session.sessionId)
         #expect(payload.endpoint == session.endpoint)
-        #expect(payload.publicKey == session.localPublicKeyData)
+        #expect(payload.publicKey == session.localPublicKey)
         #expect(payload.expiresAt.timeIntervalSince1970 == session.expiresAt.timeIntervalSince1970.rounded(.down))
         #expect(try PairingPayload.decode(payload.encoded()) == payload)
     }
@@ -92,7 +92,7 @@ struct PairingPayloadTests {
             try PairingPayload(sessionId: UUID(), endpoint: endpoint, publicKey: Data(count: 31), expiresAt: Date())
         }
         #expect(throws: PairingError.invalidPayload) {
-            try PairingPayload(version: 2, sessionId: UUID(), endpoint: endpoint, publicKey: Self.goldenKey, expiresAt: Date())
+            try PairingPayload(version: 1, sessionId: UUID(), endpoint: endpoint, publicKey: Self.goldenKey, expiresAt: Date())
         }
     }
 
@@ -100,15 +100,16 @@ struct PairingPayloadTests {
 
     @Test func acceptsAnyParameterOrderAndIgnoresUnknownParameters() throws {
         let reordered = "orbynx://pair?exp=1798000000&pk=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-            + "&port=47000&host=192.168.1.10&sid=6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b&v=1&name=future"
+            + "&port=47000&host=192.168.1.10&sid=6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b&v=2&name=future"
         #expect(try PairingPayload.decode(reordered) == goldenPayload())
     }
 
     static let malformed: [(String, String)] = [
         ("wrong scheme", golden.replacingOccurrences(of: "orbynx://", with: "https://")),
         ("wrong action", golden.replacingOccurrences(of: "//pair?", with: "//join?")),
-        ("unsupported version", golden.replacingOccurrences(of: "v=1&", with: "v=2&")),
-        ("leading-zero version", golden.replacingOccurrences(of: "v=1&", with: "v=01&")),
+        ("unsupported version", golden.replacingOccurrences(of: "v=2&", with: "v=3&")),
+        ("old version 1", golden.replacingOccurrences(of: "v=2&", with: "v=1&")),
+        ("leading-zero version", golden.replacingOccurrences(of: "v=2&", with: "v=02&")),
         ("missing sid", golden.replacingOccurrences(of: "sid=6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b&", with: "")),
         ("uppercase sid", golden.replacingOccurrences(of: "6f1e2d3c", with: "6F1E2D3C")),
         ("malformed sid", golden.replacingOccurrences(of: "6f1e2d3c-", with: "6f1e2d3c")),
@@ -136,15 +137,5 @@ struct PairingPayloadTests {
     @Test(arguments: malformed)
     func rejectsMalformedPayload(name: String, text: String) {
         #expect(throws: PairingError.invalidPayload, "\(name)") { try PairingPayload.decode(text) }
-    }
-
-    @Test func encodingContainsNoSecrets() throws {
-        let manager = PairingSessionManager()
-        let session = try manager.createSession(endpoint: PairingEndpoint(host: "10.0.0.2", port: 51000))
-        let encoded = PairingPayload(session: session).encoded()
-        let privateKey = session.localKeyPair.rawRepresentation
-        for representation in [privateKey.base64EncodedString(), TestLog.hex(privateKey)] {
-            #expect(!encoded.contains(representation))
-        }
     }
 }

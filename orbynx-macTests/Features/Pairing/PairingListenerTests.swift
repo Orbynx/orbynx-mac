@@ -1,14 +1,16 @@
-import CoreImage
 import Foundation
-import SwiftUI
 import Testing
 @testable import orbynx_mac
 
 /// `PairingListener` over loopback, on any free port.
 @Suite("PairingListener", .timeLimit(.minutes(1)))
 struct PairingListenerTests {
-    private func makeListener(idleTimeout: Duration = .seconds(30)) -> PairingListener {
-        PairingListener(port: 0, localLinkOnly: false, idleTimeout: idleTimeout)
+    /// A listener that sends every message back, in place of the pairing protocol.
+    private func makeListener(port: UInt16 = 0) -> PairingListener {
+        PairingListener(port: port, localLinkOnly: false) { connection in
+            try await connection.start()
+            while true { try await connection.send(connection.receive(timeout: .seconds(30))) }
+        }
     }
 
     /// A started client connected to `port`: the simulated Android app.
@@ -49,7 +51,7 @@ struct PairingListenerTests {
         #expect(b == third)
     }
 
-    @Test func androidTestMessageIsEchoed() async throws {
+    @Test func connectedDeviceIsHandledAndShown() async throws {
         let listener = makeListener()
         defer { listener.stop() }
         let port = try await listener.start()
@@ -105,12 +107,10 @@ struct PairingListenerTests {
         #expect(try await second.receive(timeout: .seconds(5)) == Data("next".utf8))
     }
 
-    @Test func idleConnectionIsClosed() async throws {
-        let listener = makeListener(idleTimeout: .milliseconds(300))
+    @Test func connectionIsClosedWhenTheHandlerIsDone() async throws {
+        let listener = PairingListener(port: 0, localLinkOnly: false) { try await $0.start() }
         defer { listener.stop() }
-        let port = try await listener.start()
-
-        let client = try await connectClient(to: port)
+        let client = try await connectClient(to: try await listener.start())
         defer { client.close() }
         await #expect(throws: NetworkError.connectionClosed) {
             try await client.receive(timeout: .seconds(5))
@@ -153,28 +153,30 @@ struct PairingListenerTests {
     }
 
     @Test func stopWhileStartingAbandonsTheStart() async throws {
-        let listener = makeListener()
-        let pending = Task { try await listener.start() }
-        // Stop once the listener is binding, before it is ready. Polling by
-        // yielding, not sleeping, sees `.starting` before the ready callback
-        // gets back to the main actor; `stop` then runs in the same main-actor
-        // turn, so the listener cannot become ready in between.
-        var yields = 0
-        while listener.status != .starting, yields < 10_000 {
-            await Task.yield()
-            yields += 1
+        // `.starting` is brief, and a busy machine can skip past it between two
+        // looks. Try again with a new listener until `stop` lands inside it.
+        for _ in 0..<50 {
+            let listener = makeListener()
+            let pending = Task { try await listener.start() }
+            while listener.status == .stopped { await Task.yield() }
+            guard listener.status == .starting else {
+                _ = try await pending.value
+                listener.stop()
+                continue
+            }
+            listener.stop()
+            await #expect(throws: NetworkError.connectionClosed) { try await pending.value }
+            #expect(listener.status == .stopped)
+            return
         }
-        try #require(listener.status == .starting)
-        listener.stop()
-        await #expect(throws: NetworkError.connectionClosed) { try await pending.value }
-        #expect(listener.status == .stopped)
+        Issue.record("never saw the listener starting")
     }
 
     @Test func portInUseFailsAndCanBeRetried() async throws {
         let blocker = try TCPListener(port: 0, localLinkOnly: false)
         let port = try await blocker.start()
 
-        let listener = PairingListener(port: port, localLinkOnly: false)
+        let listener = makeListener(port: port)
         await #expect(throws: NetworkError.addressInUse(port: port)) {
             try await listener.start()
         }
@@ -184,62 +186,5 @@ struct PairingListenerTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(try await listener.start() == port)
         listener.stop()
-    }
-
-    // MARK: - Test message logging
-
-    @Test func loggableShowsText() {
-        #expect(PairingListener.loggable(Data("hello from android".utf8)) == "\"hello from android\"")
-    }
-
-    @Test func loggableEscapesControlCharacters() {
-        let line = PairingListener.loggable(Data("a\nfake line\u{1B}[31m".utf8))
-        TestLog.log(line)
-        #expect(!line.contains("\n"))
-        #expect(!line.contains("\u{1B}"))
-    }
-
-    @Test func loggableShowsInvalidUTF8AsHexAndTruncates() {
-        #expect(PairingListener.loggable(Data([0xFF, 0x00])) == "0xff00")
-        #expect(PairingListener.loggable(Data("abcdef".utf8), limit: 3) == "\"abc\"…")
-        #expect(PairingListener.loggable(Data([0xFF, 0xFE, 0xFD]), limit: 4) == "0xfffe…")
-    }
-
-    // MARK: - From QR code to test message
-
-    /// The phone's side of the flow: scan the QR code as it is drawn on
-    /// screen, connect to the endpoint in it, and exchange test messages.
-    @Test func scannedQRCodeLeadsToATestExchange() async throws {
-        let listener = makeListener()
-        defer { listener.stop() }
-        let port = try await listener.start()
-        let service = PairingService(
-            deviceStore: try TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true))
-        )
-        defer { service.cancelPairing() }
-        let host = LocalNetworkAddress.primaryIPv4() ?? "127.0.0.1"
-        let session = try service.startPairing(endpoint: PairingEndpoint(host: host, port: port))
-
-        let matrix = try QRCodeMatrix(content: PairingPayload(session: session).encoded())
-        let renderer = ImageRenderer(content: QRCodeView(matrix: matrix).frame(width: 320, height: 320))
-        renderer.scale = 2
-        let image = try #require(renderer.cgImage)
-        let detector = try #require(CIDetector(
-            ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
-        ))
-        let code = detector.features(in: CIImage(cgImage: image)).compactMap { ($0 as? CIQRCodeFeature)?.messageString }.first
-        let scanned = try PairingPayload.decode(#require(code))
-        TestLog.log("scanned \(scanned.endpoint.host):\(scanned.endpoint.port)")
-        #expect(scanned.sessionId == session.sessionId)
-
-        let phone = try TCPConnection(host: scanned.endpoint.host, port: scanned.endpoint.port)
-        defer { phone.close() }
-        try await phone.start()
-        for text in ["hello from android", "test message 2"] {
-            try await phone.send(Data(text.utf8))
-            #expect(try await phone.receive(timeout: .seconds(5)) == Data(text.utf8))
-        }
-        // The test exchange does not pair or trust anything.
-        #expect(service.currentSession?.state == .waitingForDevice)
     }
 }

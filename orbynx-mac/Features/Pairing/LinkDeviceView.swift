@@ -93,7 +93,7 @@ struct LinkDeviceView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Step(number: 1, title: "Open Orbynx on your phone", detail: "Install it from Google Play if you haven't yet.")
                 Step(number: 2, title: "Tap Link to Mac", detail: "Your camera opens inside the app.")
-                Step(number: 3, title: "Scan this code", detail: "Then confirm the pairing on both devices.")
+                Step(number: 3, title: "Scan this code", detail: "Then check that both devices show the same digits.")
             }
 
             HStack(alignment: .top, spacing: 12) {
@@ -118,7 +118,14 @@ struct LinkDeviceView: View {
         VStack(spacing: 16) {
             VStack(spacing: 18) {
                 ZStack {
-                    if let code {
+                    if let session = service.currentSession, let phone = session.remoteDetails, session.state != .expired, session.state != .failed {
+                        // The code is used up: compare the digits instead.
+                        if session.state == .paired {
+                            linked(phone)
+                        } else if let digits = session.verificationCode {
+                            confirmation(session, phone: phone, digits: digits)
+                        }
+                    } else if let code {
                         QRCodeView(matrix: code.matrix)
                             .blur(radius: isLive ? 0 : 10)
                             .opacity(isLive ? 1 : 0.35)
@@ -152,6 +159,58 @@ struct LinkDeviceView: View {
             sessionDetails
         }
         .frame(width: 320)
+    }
+
+    private func confirmation(_ session: PairingSession, phone: DeviceDetails, digits: String) -> some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 3) {
+                Image(systemName: phone.kind.symbol)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                Text(phone.name)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Text("\(digits.prefix(3)) \(digits.suffix(3))")
+                .font(.system(size: 38, weight: .bold, design: .monospaced))
+                .foregroundStyle(Theme.ink)
+                .accessibilityLabel("Code: \(digits.map(String.init).joined(separator: " "))")
+            if session.state == .approved {
+                Text("Now confirm the code on your phone.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryInk)
+            } else {
+                Text("Does your phone show the same code?")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondaryInk)
+                // An error ends the session, and the panel then shows why.
+                Button("Codes Match") { _ = try? service.approvePairing(sessionId: session.sessionId) }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button("They Don't Match") { _ = try? service.rejectPairing(sessionId: session.sessionId) }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+        }
+        .multilineTextAlignment(.center)
+        .transition(.opacity)
+    }
+
+    private func linked(_ phone: DeviceDetails) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 34, weight: .medium))
+                .foregroundStyle(Theme.accent)
+            Text("\(phone.name) is linked")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(2)
+            Button("Done", action: onClose)
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.top, 6)
+        }
+        .multilineTextAlignment(.center)
+        .transition(.opacity)
     }
 
     private struct OverlayMessage: Equatable {
@@ -207,7 +266,7 @@ struct LinkDeviceView: View {
                 VStack(spacing: 12) {
                     HStack {
                         WaitingIndicator(active: isLive)
-                        Text(statusText(for: session.state))
+                        Text(statusText(for: session))
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(Theme.ink)
                         Spacer()
@@ -215,6 +274,7 @@ struct LinkDeviceView: View {
                             .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(remaining < 20 && isLive ? Theme.warning : Theme.secondaryInk)
                             .contentTransition(.numericText(countsDown: true))
+                            .opacity(isLive ? 1 : 0)
                     }
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
@@ -226,6 +286,7 @@ struct LinkDeviceView: View {
                     }
                     .frame(height: 4)
                     .animation(.linear(duration: 1), value: remaining)
+                    .opacity(isLive ? 1 : 0)
                 }
             }
         } else {
@@ -255,11 +316,12 @@ struct LinkDeviceView: View {
         return !state.isCompleted
     }
 
-    private func statusText(for state: PairingState) -> String {
-        switch state {
+    private func statusText(for session: PairingSession) -> String {
+        switch session.state {
         case .waitingForDevice: listener.connectedPeer == nil ? "Waiting for your device…" : "Device connected"
         case .exchangingKeys: "Securing the connection…"
-        case .verifying: "Confirm on both devices"
+        case .verifying: session.phoneConfirmed ? "Confirmed on your phone" : "Compare the codes"
+        case .approved: "Waiting for your phone…"
         case .paired: "Linked"
         case .expired: "Expired"
         case .failed: "Stopped"
@@ -393,9 +455,10 @@ private struct CompactLabelStyle: LabelStyle {
 #Preview {
     LinkDeviceView(
         service: PairingService(
-            deviceStore: try! TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true))
+            deviceStore: try! TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true)),
+            localPublicKey: DeviceIdentity.generate().publicKeyData
         ),
-        listener: PairingListener(),
+        listener: PairingListener { _ in },
         onClose: {}
     )
         .frame(width: 1000, height: 660)

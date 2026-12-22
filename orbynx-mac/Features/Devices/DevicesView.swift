@@ -261,7 +261,7 @@ private struct StorageErrorView: View {
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(Theme.warning)
             VStack(alignment: .leading, spacing: 5) {
-                Text("Your linked devices couldn't be loaded")
+                Text("Orbynx can't link devices right now")
                     .font(Theme.title)
                     .foregroundStyle(Theme.ink)
                 Text(message)

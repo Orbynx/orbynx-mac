@@ -8,12 +8,13 @@ struct RootView: View {
         case linkDevice
     }
 
-    /// Both are `nil` until the store opens, and stay `nil` if it fails:
-    /// pairing is not offered when there is nowhere to store the device.
+    /// `nil` until the store opens, and if it fails.
     @State private var deviceStore: TrustedDeviceStore?
+    /// `nil` unless the store and this Mac's identity both loaded: pairing
+    /// needs somewhere to store the device and a key for the QR code.
     @State private var pairing: PairingService?
     /// Runs only while the Link New Device screen is open.
-    @State private var pairingListener = PairingListener()
+    @State private var pairingListener: PairingListener?
     @State private var storageError: String?
     @State private var route = Route.devices
     @State private var showSplash = true
@@ -41,7 +42,7 @@ struct RootView: View {
                                     removal: .opacity.combined(with: .offset(x: -40))
                                 ))
                         case .linkDevice:
-                            if let pairing {
+                            if let pairing, let pairingListener {
                                 LinkDeviceView(service: pairing, listener: pairingListener) { navigate(to: .devices) }
                                     .transition(.asymmetric(
                                         insertion: .opacity.combined(with: .offset(x: 60)),
@@ -70,8 +71,7 @@ struct RootView: View {
             ThemeGalleryView(store: ThemeStore.shared) { showThemes = false }
         }
         .task {
-            loadIdentity()
-            openDeviceStore()
+            openServices()
         }
     }
 
@@ -79,17 +79,20 @@ struct RootView: View {
         withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { route = next }
     }
 
-    private func loadIdentity() {
-        // The identity is created on first launch and kept in the Keychain.
-        thisMacFingerprint = try? DeviceIdentityManager().loadOrCreateIdentity().fingerprint
-    }
-
-    private func openDeviceStore() {
-        guard deviceStore == nil else { return }
+    /// If the identity or the store fails to load, the screen says so.
+    private func openServices() {
+        guard pairing == nil else { return }
         do {
             let store = try TrustedDeviceStore.openDefault()
             deviceStore = store
-            pairing = PairingService(deviceStore: store)
+            // Created on first launch and kept in the Keychain.
+            let identities = DeviceIdentityManager()
+            let identity = try identities.loadOrCreateIdentity()
+            thisMacFingerprint = identity.fingerprint
+            let service = PairingService(deviceStore: store, localPublicKey: identity.publicKeyData)
+            let exchange = PairingExchange(service: service, identity: try identities.noiseIdentity(), thisMac: .thisMac())
+            pairingListener = PairingListener(handle: exchange.run)
+            pairing = service
             storageError = nil
         } catch {
             storageError = error.localizedDescription

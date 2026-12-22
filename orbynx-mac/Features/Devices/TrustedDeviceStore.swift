@@ -88,15 +88,16 @@ final class TrustedDeviceStore {
     /// approve, so a conflict is reported up front.
     ///
     /// - Throws: `invalidDeviceId` or `invalidPublicKey` for bad input;
-    ///   `alreadyTrusted` or `identityChanged` if the device id is already
-    ///   stored; `identityInUse` if another device has this public key.
+    ///   `identityChanged` if the device id is stored with another key;
+    ///   `identityInUse` if another device has this public key.
     func checkCanTrust(deviceId: String, publicKey: Data) throws(TrustedDeviceStoreError) {
         guard DeviceIdentifier.isValid(deviceId) else { throw .invalidDeviceId }
         guard publicKey.count == 32 else { throw .invalidPublicKey }
         if let existing = try record(id: deviceId) {
-            throw existing.publicKey == publicKey
-                ? .alreadyTrusted(deviceId: deviceId)
-                : .identityChanged(deviceId: deviceId)
+            // The same device with the same key may link again: that repairs a
+            // pairing that only one side still has.
+            guard existing.publicKey == publicKey else { throw .identityChanged(deviceId: deviceId) }
+            return
         }
         let fingerprint = DeviceIdentity.fingerprint(ofPublicKeyData: publicKey)
         if let owner = try record(fingerprint: fingerprint) {
@@ -105,7 +106,8 @@ final class TrustedDeviceStore {
     }
 
     /// Trusts a newly paired device. Only `PairingService` calls it, after
-    /// the user approved the pairing.
+    /// both users approved the pairing. If the same device links again with
+    /// the same key, only its name, model and OS are updated.
     ///
     /// - Throws: everything `checkCanTrust` throws, and `invalidField` if
     ///   `details` does not validate.
@@ -118,6 +120,13 @@ final class TrustedDeviceStore {
         try checkCanTrust(deviceId: deviceId, publicKey: publicKey)
         let details = try details.validated()
 
+        if let existing = try record(id: deviceId) {
+            existing.name = details.name
+            existing.model = details.model
+            existing.operatingSystem = details.operatingSystem
+            try save()
+            return snapshot(existing)
+        }
         let device = TrustedDevice(
             deviceId: deviceId,
             name: details.name,
