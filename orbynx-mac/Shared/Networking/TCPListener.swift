@@ -28,6 +28,7 @@ nonisolated final class TCPListener: Sendable {
     private let continuation: AsyncStream<TCPConnection>.Continuation
     private let queue = DispatchQueue(label: "com.orbynx.tcp.listener")
     private let endState = Mutex<NetworkError?>(nil)
+    private let isStopped = Mutex(false)
 
     /// How many accepted connections may wait for the consumer. More are
     /// closed straight away.
@@ -68,6 +69,8 @@ nonisolated final class TCPListener: Sendable {
     ///   `stop` was called first, `failed` for other errors, `timedOut`
     ///   after `timeout`. The listener is stopped after any error.
     func start(timeout: Duration = .seconds(10)) async throws(NetworkError) -> UInt16 {
+        // A listener cancelled before it starts does not always report it.
+        guard !isStopped.withLock({ $0 }) else { throw .connectionClosed }
         let listener = listener
         let queue = queue
         let continuation = continuation
@@ -118,6 +121,7 @@ nonisolated final class TCPListener: Sendable {
     /// Stops accepting connections. Connections already accepted stay
     /// open; close them yourself. Safe to call more than once.
     func stop() {
+        isStopped.withLock { $0 = true }
         listener.cancel()
         continuation.finish()
     }
