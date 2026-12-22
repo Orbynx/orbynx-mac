@@ -5,6 +5,8 @@ struct DevicesView: View {
     let devices: [LinkedDevice]
     /// Set when the trusted-device store could not be opened or read.
     var storageError: String? = nil
+    /// macOS does not let the app look for devices.
+    var isNetworkBlocked = false
     var onLinkNewDevice: () -> Void
 
     @State private var appeared = false
@@ -17,8 +19,14 @@ struct DevicesView: View {
                 header
                     .entrance(appeared, delay: 0)
 
+                if isNetworkBlocked {
+                    NoticeView(
+                        title: "Orbynx can't look for your devices",
+                        message: "Allow Orbynx in System Settings > Privacy & Security > Local Network."
+                    )
+                }
                 if let storageError {
-                    StorageErrorView(message: storageError)
+                    NoticeView(title: "Orbynx can't link devices right now", message: storageError)
                         .entrance(appeared, delay: 0.1)
                 } else if devices.isEmpty {
                     EmptyDevicesView(onLinkNewDevice: onLinkNewDevice)
@@ -68,10 +76,10 @@ struct DevicesView: View {
     }
 
     private var summary: some View {
-        let connected = devices.filter { $0.status == .connected }.count
+        let nearby = devices.filter { $0.status != .offline }.count
         return HStack(spacing: 8) {
             SummaryChip(text: "\(devices.count) linked", color: Theme.primary)
-            SummaryChip(text: "\(connected) connected", color: Theme.success)
+            SummaryChip(text: "\(nearby) nearby", color: Theme.success)
         }
     }
 }
@@ -157,8 +165,7 @@ private struct DeviceCard: View {
     }
 
     private var lastSeen: String {
-        if device.status == .connected { return "Now" }
-        guard let date = device.lastConnectedAt else { return "Never" }
+        guard device.status == .offline, let date = device.lastSeenAt else { return "Now" }
         return date.formatted(.relative(presentation: .named))
     }
 }
@@ -250,9 +257,11 @@ private struct EmptyDevicesView: View {
     }
 }
 
-// MARK: - Storage error
+// MARK: - Notice
 
-private struct StorageErrorView: View {
+/// Something the user should know or fix.
+private struct NoticeView: View {
+    let title: String
     let message: String
 
     var body: some View {
@@ -261,7 +270,7 @@ private struct StorageErrorView: View {
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(Theme.warning)
             VStack(alignment: .leading, spacing: 5) {
-                Text("Orbynx can't link devices right now")
+                Text(title)
                     .font(Theme.title)
                     .foregroundStyle(Theme.ink)
                 Text(message)
@@ -320,6 +329,12 @@ private struct EntranceModifier: ViewModifier {
 
 #Preview("Empty") {
     DevicesView(devices: [], onLinkNewDevice: {})
+        .frame(width: 1000, height: 640)
+        .background(.white)
+}
+
+#Preview("Network blocked") {
+    DevicesView(devices: [], isNetworkBlocked: true, onLinkNewDevice: {})
         .frame(width: 1000, height: 640)
         .background(.white)
 }

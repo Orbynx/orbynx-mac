@@ -1,8 +1,8 @@
 import Foundation
 
 /// A device shown in the device list: a read-only snapshot of a
-/// `TrustedDevice` record, built by `TrustedDeviceStore`, plus its live
-/// connection status. The fields follow AGENTS.md §8.
+/// `TrustedDevice` record, built by `TrustedDeviceStore`, plus the live status
+/// that `DeviceDiscovery` fills in. The fields follow AGENTS.md §8.
 nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
     /// The raw values are stored in `TrustedDevice`, so never rename one.
     nonisolated enum Kind: String, Sendable {
@@ -18,7 +18,9 @@ nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
     }
 
     nonisolated enum Status: Equatable, Sendable {
+        /// An encrypted session is open. Not used until reconnecting is built.
         case connected
+        /// On this network and answering. A hint: only a handshake proves who it is.
         case reachable
         case offline
     }
@@ -32,7 +34,9 @@ nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
     let fingerprint: String
     let pairedAt: Date
     let lastConnectedAt: Date?
-    let status: Status
+    var status: Status = .offline
+    /// When the device was last known to be there. Linking counts.
+    var lastSeenAt: Date?
 
     /// The first 16 hex digits in groups of four, for display.
     var shortFingerprint: String {

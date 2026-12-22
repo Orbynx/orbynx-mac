@@ -200,8 +200,7 @@ final class TrustedDeviceStore {
             fingerprint: device.fingerprint,
             pairedAt: device.pairedAt,
             lastConnectedAt: device.lastConnectedAt,
-            // No connection layer yet, so every device shows as offline.
-            status: .offline
+            lastSeenAt: device.lastConnectedAt ?? device.pairedAt
         )
     }
 }

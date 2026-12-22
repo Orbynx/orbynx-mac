@@ -9,7 +9,7 @@ import SwiftData
 /// identity by writing to a model object.
 ///
 /// The connection status is not stored: it describes the live connection,
-/// not the device, and is filled in when the store builds a snapshot.
+/// not the device, and `DeviceDiscovery` fills it in.
 ///
 /// Uniqueness of `deviceId` and `fingerprint` is enforced by the store, not
 /// by `@Attribute(.unique)`: SwiftData resolves a unique conflict by

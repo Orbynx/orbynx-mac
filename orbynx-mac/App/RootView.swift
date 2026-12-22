@@ -15,6 +15,8 @@ struct RootView: View {
     @State private var pairing: PairingService?
     /// Runs only while the Link New Device screen is open.
     @State private var pairingListener: PairingListener?
+    /// Runs while the window is open, once a device is linked.
+    @State private var discovery: DeviceDiscovery?
     @State private var storageError: String?
     @State private var route = Route.devices
     @State private var showSplash = true
@@ -32,8 +34,9 @@ struct RootView: View {
                         switch route {
                         case .devices:
                             DevicesView(
-                                devices: deviceStore?.devices ?? [],
-                                storageError: storageError
+                                devices: discovery?.devices ?? deviceStore?.devices ?? [],
+                                storageError: storageError,
+                                isNetworkBlocked: discovery?.isBlocked ?? false
                             ) {
                                 if pairing != nil { navigate(to: .linkDevice) }
                             }
@@ -72,6 +75,7 @@ struct RootView: View {
         }
         .task {
             openServices()
+            await discovery?.run()
         }
     }
 
@@ -93,6 +97,7 @@ struct RootView: View {
             let exchange = PairingExchange(service: service, identity: try identities.noiseIdentity(), thisMac: .thisMac())
             pairingListener = PairingListener(handle: exchange.run)
             pairing = service
+            discovery = DeviceDiscovery(store: store)
             storageError = nil
         } catch {
             storageError = error.localizedDescription
