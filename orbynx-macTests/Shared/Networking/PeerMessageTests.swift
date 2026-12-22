@@ -1,0 +1,64 @@
+import Foundation
+import Testing
+@testable import orbynx_mac
+
+/// The bytes are a shared contract with Android: keep both apps' vectors equal.
+@Suite("PeerMessage")
+struct PeerMessageTests {
+    nonisolated static let phone = DeviceDescription(id: "phone-1", name: "Pixel 9", model: "Google Pixel 9", os: "Android 17", kind: "phone")
+    static let phoneJSON = #"{"id":"phone-1","name":"Pixel 9","model":"Google Pixel 9","os":"Android 17","kind":"phone"}"#
+    static let sessionId = UUID(uuidString: "6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b")!
+
+    /// Every message, with its type byte and JSON body.
+    static let vectors: [(PeerMessage, UInt8, String)] = [
+        (.pairRequest(sessionId: sessionId, device: phone), 0x01, #"{"sid":"6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b","device":\#(phoneJSON)}"#),
+        (.pairDetails(phone), 0x02, phoneJSON),
+        (.pairConfirm, 0x03, ""),
+        (.pairAccept, 0x04, ""),
+        (.pairStored, 0x05, ""),
+        (.pairReject(.declined), 0x06, #"{"reason":"declined"}"#),
+        (.pairReject(.expired), 0x06, #"{"reason":"expired"}"#),
+        (.pairReject(.refused), 0x06, #"{"reason":"refused"}"#),
+    ]
+
+    private func bytes(_ type: UInt8, _ body: String) -> Data { [type] + Data(body.utf8) }
+
+    @Test(arguments: vectors)
+    func matchesTheContract(message: PeerMessage, type: UInt8, body: String) throws {
+        #expect(try PeerMessage(decoding: bytes(type, body)) == message)
+
+        let encoded = try message.encoded()
+        #expect(encoded.first == type)
+        // JSON objects have no key order, so compare the parsed bodies.
+        if body.isEmpty {
+            #expect(encoded.count == 1)
+        } else {
+            let sent = try JSONSerialization.jsonObject(with: encoded.dropFirst()) as? NSDictionary
+            #expect(try sent == JSONSerialization.jsonObject(with: Data(body.utf8)) as? NSDictionary)
+        }
+    }
+
+    @Test func ignoresUnknownFields() throws {
+        #expect(try PeerMessage(decoding: bytes(0x06, #"{"reason":"expired","later":1}"#)) == .pairReject(.expired))
+    }
+
+    @Test func readsAnUnknownReasonAsRefused() throws {
+        #expect(try PeerMessage(decoding: bytes(0x06, #"{"reason":"new-reason"}"#)) == .pairReject(.refused))
+    }
+
+    @Test(arguments: [
+        (0x00, ""), (0x07, "{}"), (0xFF, ""), // unknown types
+        (0x01, ""), (0x01, "{}"), (0x01, "not json"),
+        (0x01, #"{"sid":"not-a-uuid","device":\#(phoneJSON)}"#),
+        (0x01, #"{"sid":"6F1E2D3C-4B5A-4978-8A6B-5C4D3E2F1A0B","device":\#(phoneJSON)}"#), // uppercase
+        (0x02, #"{"id":"phone-1"}"#), (0x02, #"{"id":1,"name":"a","model":"b","os":"c","kind":"phone"}"#),
+        (0x06, ""), (0x06, "{}"),
+    ] as [(UInt8, String)])
+    func refusesMalformedMessages(type: UInt8, body: String) {
+        #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: bytes(type, body)) }
+    }
+
+    @Test func refusesAnEmptyMessage() {
+        #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: Data()) }
+    }
+}
