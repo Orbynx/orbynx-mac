@@ -229,6 +229,10 @@ No architecture, language, library, or implementation strategy is mandatory unle
 
 Read this section before you change a module. Update it in the same change whenever a module gains, loses or changes a responsibility or a cross-platform contract.
 
+**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. Next is reconnecting to a linked phone, for both apps together.
+
+`docs/orbynx-android-AGENTS.md` is a copy of `../orbynx-android/AGENTS.md`, which is the one to edit. Copy it here again after changing it.
+
 ### Layout and conventions
 
 ```
@@ -251,11 +255,11 @@ scripts/run.sh         builds and launches the Debug app, then follows its log (
 
 | File | Responsibility |
 |---|---|
-| `DeviceIdentity.swift` | Long-term identity: an X25519 key pair (CryptoKit `Curve25519.KeyAgreement`) and its fingerprint. |
+| `DeviceIdentity.swift` | Long-term identity: an X25519 key pair (CryptoKit `Curve25519.KeyAgreement`) and its fingerprint. `isValidPublicKey` checks a remote key. |
 | `DeviceIdentityManager.swift` | Loads the identity from the Keychain, or creates and stores it on first use. Caches it in memory. |
+| `DeviceIdentityManager+Noise.swift` | `noiseIdentity()`: this Mac's identity as the Noise library's `DeviceIdentity`. The only caller of `getPrivateKeyBytes()`. |
 | `KeychainStore.swift` | Minimal generic-password Keychain wrapper with save, load, update and delete. |
-| `KeyAgreement.swift` | X25519 key agreement followed by HKDF-SHA256. Parses and validates remote public keys. |
-| `SecurityErrors.swift` | `KeychainError`, `KeyAgreementError`, `DeviceIdentityError`. |
+| `SecurityErrors.swift` | `KeychainError`, `DeviceIdentityError`. |
 
 Contracts Android must match:
 - Identity key: X25519, exchanged as its **32-byte raw public key**. X25519 was chosen because it is the Noise `_25519_` static key type.
@@ -264,11 +268,12 @@ Contracts Android must match:
 Invariants:
 - The private key is stored as 32 raw bytes in the data-protection keychain. Service is `com.orbynx.identity`, account is `device-identity.x25519.private`, and access is `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so the key is never synced or migrated.
 - If the stored key is corrupted, loading throws `invalidKeyData`. It is **never** silently regenerated. On a `duplicateItem` race, the manager uses the key that was stored first.
-- `KeyAgreement` rejects keys that are not 32 bytes, our own public key sent back (reflected), and an all-zero shared secret (RFC 7748 §6.1). The caller supplies the salt and info.
+- `DeviceIdentity.isValidPublicKey` refuses keys that are not 32 bytes and low-order points (RFC 7748 §6.1). Anyone can pass a Noise handshake with a low-order key, and the Noise library does not refuse them, so check every remote key before pinning it.
+- `getPrivateKeyBytes()` returns the raw private key, for the Noise library only. Never log, store or send it. `noiseIdentity()` fails unless the library derives the same public key as CryptoKit.
 - The data-protection keychain needs the `keychain-access-groups` entitlement (`orbynx-mac.entitlements`). Without it, `SecItem*` calls fail with -34018.
 
 Not implemented yet:
-- Noise handshake and the encrypted session. The plain TCP transport it will run on is in `Shared/Networking`.
+- Encrypted sessions after pairing (reconnecting). Pairing already runs over `SecureChannel`.
 
 The trusted-device store, revocation and changed-identity detection are in Devices (`TrustedDeviceStore`).
 
@@ -277,79 +282,78 @@ The trusted-device store, revocation and changed-identity detection are in Devic
 | File | Responsibility |
 |---|---|
 | `PairingState.swift` | The state machine and its legal transitions. |
-| `PairingSession.swift` | A single-use session (id, created/expires, endpoint, ephemeral key pair, remote fields) and `PairingEndpoint`, which validates host and port. |
-| `PairingSessionManager.swift` | Creates and tracks sessions, enforces transitions and expiry, validates remote input, and derives the shared secret. |
-| `PairingService.swift` | The flow coordinator (`@Observable`, MainActor). It is the **only** entry point for the UI and the network layer. Stores the device in `TrustedDeviceStore` on approval. |
-| `PairingError.swift` | Pairing errors, plus mapping from `KeyAgreementError`. |
+| `PairingSession.swift` | A single-use session (id, created/expires, endpoint, this Mac's public key, remote fields, verification code). It holds no secret. Also and `PairingEndpoint`, which validates host and port. |
+| `PairingSessionManager.swift` | The session validator: creates and tracks sessions, enforces id, time, single use and transitions, and validates remote input. |
+| `PairingService.swift` | The flow coordinator (`@Observable`, MainActor). It is the **only** entry point for the UI and the network layer. Stores the device in `TrustedDeviceStore` once both users approved. |
+| `PairingError.swift` | Pairing errors. |
 | `PairingPayload.swift` | The QR payload of a session: encodes it as an `orbynx://pair` URI, and decodes/validates one (pins the format in tests). |
-| `PairingListener.swift` | The TCP listener for pairing (`@Observable`, MainActor), on `TCPListener`. Runs only while Link New Device is open. Accepts one device at a time and, for now, echoes every frame back (test exchange). |
-| `LinkDeviceView.swift` | "Link New Device" screen: starts `PairingListener`, then a session through `PairingService` whose QR code carries the listener's port. Shows the QR code, countdown, connected-device and expired/error states. Cancels the session and stops the listener when it leaves the screen. |
+| `PairingExchange.swift` | The Mac's side of pairing on one connection: Noise handshake, `PeerMessage`s, and `PairingService` for every decision. |
+| `PairingListener.swift` | The TCP listener for pairing (`@Observable`, MainActor), on `TCPListener`. Runs only while Link New Device is open. Accepts one device at a time and hands the connection to `handle` (`PairingExchange.run`). |
+| `LinkDeviceView.swift` | "Link New Device" screen: starts `PairingListener`, then a session through `PairingService` whose QR code carries the listener's port. Shows the QR code and countdown, then the phone's name and six digits with Codes Match and They Don't Match, then the linked, expired or error state. Cancels the session and stops the listener when it leaves the screen. |
 
 State machine:
 
 ```
-waitingForDevice → exchangingKeys → verifying → paired
+waitingForDevice → exchangingKeys → verifying → approved → paired
 any non-completed state → expired | failed
 paired, expired, failed = completed (terminal; never reusable)
 ```
 
 Service API:
 - `startPairing(endpoint:)` puts the session in `waitingForDevice`, ready for the QR code.
-- `PairingService(deviceStore:)`: the service needs the trusted-device store. `RootView` opens the store first, and offers no pairing if it fails to open.
-- `handleIncomingPairing(sessionId:remoteDeviceId:remotePublicKey:remoteDetails:)` validates the input, runs key agreement, checks the device against the store (`checkCanTrust`) and moves the session to `verifying`.
-- `approvePairing(sessionId:)` adds the device to the store, then moves the session to `paired` and returns the shared secret.
+- `PairingService(deviceStore:localPublicKey:)`: the service needs the trusted-device store and this Mac's identity key. `RootView` loads both first, and offers no pairing if either fails.
+- `handleIncomingPairing(sessionId:remoteDeviceId:remotePublicKey:remoteDetails:verificationCode:)` validates the input, checks the device against the store (`checkCanTrust`) and moves the session to `verifying`. The key must be the one proven by the handshake, never one read from a message.
+- `approvePairing(sessionId:)` records that this Mac's user approved: `approved`. Nothing is stored yet. `confirmFromPhone(sessionId:)` records that the phone's user did, in any order.
+- `completePairing(sessionId:)` is for when the phone has stored this Mac. It needs both approvals, checks the time, adds the device to the store, then moves the session to `paired`.
+- `failPairing(sessionId:reason:)` ends the session when the connection does. `rejectReason(for:)` is what to tell the phone.
 - `rejectPairing(sessionId:)` moves it to `failed(.rejectedByUser)`.
 - `cancelPairing()` returns to idle.
 
-Contract Android must match (shared secret):
+Contract Android must match (QR payload, version 2):
 
 ```
-ikm  = X25519(Mac ephemeral private key, Android public key)
-salt = 16 raw bytes of sessionId (UUID)
-info = UTF-8 "orbynx/pairing/v1"
-out  = 32 bytes, HKDF-SHA256
-```
-
-Contract Android must match (QR payload, version 1):
-
-```
-orbynx://pair?v=1&sid=<uuid>&host=<host>&port=<port>&pk=<key>&exp=<unix>
+orbynx://pair?v=2&sid=<uuid>&host=<host>&port=<port>&pk=<key>&exp=<unix>
 ```
 
 - `sid`: lowercase canonical UUID. `port`: decimal 1–65535, no leading zeros. `exp`: whole Unix seconds, rounded down.
 - `host`: UTF-8 bytes outside `[A-Za-z0-9-._~]` percent-encoded as uppercase `%XX`. Decoders reject other escapes.
-- `pk`: the session's 32-byte raw X25519 **ephemeral** public key, base64url without padding (43 chars).
+- `pk`: this Mac's 32-byte raw X25519 **long-term identity** key, base64url without padding (43 chars). Noise XK needs it before connecting. Version 1 carried a temporary key and is refused.
 - Written in that order. Decoders accept any order, reject a missing or repeated parameter, and ignore unknown ones. A meaning change needs a new `v`.
 - Golden vector: `PairingPayloadTests.golden`. Android must encode and decode it identically.
 - The QR code uses error correction Q (`QRCodeMatrix`).
 
 Invariants:
-- Each session uses a fresh **ephemeral** key pair, never the long-term identity. The ephemeral private key and the secret stay in memory only.
+- A session is valid only while `expiresAt - now > 0`, by this Mac's clock. The time is checked when a phone names the session, when the user approves, and in `complete` before anything is stored. An expired session throws `sessionExpired` and stores nothing.
+- When a phone arrives in time, `expiresAt` moves to at least 60 s from then (`approvalTime`), once, so users can compare the codes. The expiry timer must be scheduled again.
 - One session at a time: `startPairing` cancels the previous one. Requests and approvals for any session other than the current one throw `sessionNotFound`.
 - Finished sessions are removed from the manager, so a replayed message gets `sessionNotFound`.
 - The default TTL is 120 s. Expiry is applied whenever a session is read, and a timer also moves the UI to `expired` on time. Tests inject a fake clock through `waitUntil` and `now`.
-- `PairingService.currentSession` never contains `sharedSecret`. Only `approvePairing` returns it. The secret is cleared when a session fails or expires.
-- Remote input is untrusted. The device id must be ASCII `[A-Za-z0-9-_.]` and at most 128 characters (`DeviceIdentifier`). The public key is validated by `KeyAgreement`. Invalid input fails the session for good.
+- Sessions hold no secret. Noise keeps the keys of the encrypted connection.
+- Remote input is untrusted. The device id must be ASCII `[A-Za-z0-9-_.]` and at most 128 characters (`DeviceIdentifier`). The public key must pass `DeviceIdentity.isValidPublicKey` and must not be our own. Invalid input fails the session for good.
 - Don't call `PairingSessionManager` from views or networking. Go through `PairingService`.
-- `remotePublicKey` is the remote device's **long-term X25519 identity key**: it is the key-agreement input and the key pinned in the store.
-- A session is never `paired` without a stored device. The device is stored first; if the store refuses or fails, the session fails with `trustedDeviceStore(...)`. If the session expires between storing and `paired`, the stored device is removed again.
-- A device already linked, linked with another key, or whose key is linked under another id, fails in `handleIncomingPairing`, before the user is asked. Pairing it again needs a revoke first.
+- `remotePublicKey` is the remote device's **long-term X25519 identity key**, proven by the Noise handshake and pinned in the store.
+- A session is never `paired` without a stored device. The device is stored first; if the store refuses or fails, the session fails with `trustedDeviceStore(...)`. The time is not checked again after storing.
+- A device linked with another key, or whose key is linked under another id, fails in `handleIncomingPairing`, before the user is asked. Pairing it again needs a revoke first. A linked device with an unchanged id and key may link again.
 - `remoteDetails` (`DeviceDetails`) is untrusted. Invalid details fail the session with `invalidRemoteDeviceDetails`.
 
 Listener invariants:
 - The QR code is shown only after `PairingListener.start()` returns, so its endpoint already accepts connections. The port in the QR code is the bound port; `PairingListener.defaultPort` (47000) is fixed for now so a test client can hard-code it.
 - The listener runs only while Link New Device is on screen. Leaving it, or Back, calls `stop()`, which also closes the open connection.
-- One connection at a time: others are closed as soon as they arrive. A connection that sends no complete frame within `idleTimeout` (30 s) is closed.
+- One connection at a time: others are closed as soon as they arrive. The connection closes when `handle` returns or throws.
 - `start()` is idempotent while starting or listening. `stop()` during a start abandons it (`connectionClosed`). If the listener dies, `status` becomes `failed` and the Link screen offers Try Again, which starts a new one.
-- Nothing received yet reaches `PairingService`: the only behavior is the echo. Debug builds also log each message's text (escaped and shortened); release builds log only its size. Remove that logging with the echo. `connectedPeer` is a display address, not an identity.
+- Never log message contents. `connectedPeer` is a display address, not an identity.
+
+Exchange invariants:
+- Order: handshake, `pairRequest`, `pairDetails`, then `pairConfirm` and this Mac's approval in any order, `pairAccept`, `pairStored`. The phone stores first. If `pairStored` is lost, only the phone trusts, and scanning a new code repairs it.
+- `pairAccept` is sent only while the session is `isApprovedByBoth`. After it, the phone stores this Mac, so never send it for an expired session.
+- The exchange follows `PairingService.currentSession` and ends when that session does, for any reason. So a phone never keeps the only connection after New Code, a decline or expiry.
+- If the phone declines, disconnects or breaks the protocol, the session fails at once (`declinedOnPhone`, `connectionLost`).
+- The pinned key is `SecureChannel.remotePublicKey`. No message carries a key.
+- Each handshake message and the request must arrive within 10 s.
 
 Not implemented yet:
-- The pairing wire protocol on the TCP connection. The echo in `PairingListener.serve` is a placeholder for it. The QR host is the Mac's first active IPv4 address (`LocalNetworkAddress`).
-- Noise handshake integration.
-- User-facing fingerprint or SAS confirmation.
-- The QR payload does not carry the Mac's long-term identity or device name yet.
-- The message format that carries the device id, identity key and `DeviceDetails` from Android inside the frames.
-- The approval screen (the `verifying` state only shows a status line).
+- The QR host is the Mac's first active IPv4 address (`LocalNetworkAddress`). There is no automatic discovery.
+- Reconnecting to a linked phone.
 
 ### Devices (`orbynx-mac/Features/Devices/`)
 
@@ -359,6 +363,7 @@ Not implemented yet:
 | `DeviceDetails.swift` | Name, model, OS and kind a device reports about itself, and their validation. |
 | `TrustedDeviceStore.swift` | The trusted-device store (`@Observable`, MainActor): check for conflicts, add, look up, authenticate a reconnection against the pinned key, record a connection, revoke. The **only** code that touches `TrustedDevice`. Only `PairingService` adds devices. |
 | `TrustedDeviceStoreError.swift` | Store errors. |
+| `ThisMac.swift` | `DeviceDescription.thisMac()`: what phones are told about this Mac. The id is random, kept in user defaults under `orbynx.installation-id`. |
 | `LinkedDevice.swift` | Read-only UI snapshot of a trusted device plus its connection status. |
 | `DevicesView.swift` | Home screen: device cards with status and fingerprint, empty state, storage-error state, and the Link New Device button. |
 
@@ -366,7 +371,7 @@ Not implemented yet:
 
 Store invariants:
 - Views get `LinkedDevice` value snapshots, never `TrustedDevice` objects, so UI code cannot change a pinned identity. `devices` (most recently paired first) is reloaded after every write.
-- A device id stored with one public key and presented with another throws `identityChanged`, both in `addTrustedDevice` and in `authenticate`. A key already stored under another id throws `identityInUse`. To re-establish trust, revoke and pair again.
+- A device id stored with one public key and presented with another throws `identityChanged`, both in `addTrustedDevice` and in `authenticate`. A key already stored under another id throws `identityInUse`. To re-establish trust, revoke and pair again. The same id with the same key may link again, which updates only its name, model and OS.
 - Uniqueness is checked by the store, not with `@Attribute(.unique)`, because SwiftData resolves a unique conflict by overwriting the row, which would silently replace the pinned key.
 - Input is validated before any write: `DeviceIdentifier` for the id, exactly 32 bytes for the key, and name, model and OS trimmed to 1–100 characters with no control characters. The fingerprint is computed from the key, never taken from the caller.
 - The store holds public data only. It is local: `cloudKitDatabase: .none`, file `Application Support/TrustedDevices.store`. Writes use a context with autosave off and roll back on a failed save.
@@ -375,7 +380,7 @@ Store invariants:
 
 Not implemented yet:
 - Connection status is not stored and always shows `.offline` until a connection layer exists.
-- No UI to revoke or rename a device. The store already supports revoking.
+- No UI to revoke or rename a device. The store already supports revoking. Until then, a phone whose key changed under the same id cannot be linked again.
 
 ### Appearance (`orbynx-mac/Features/Appearance/`)
 
@@ -401,6 +406,8 @@ Not implemented yet:
 | `Networking/MessageFrame.swift` | The 2-byte length-prefixed frame format on TCP (shared contract below). |
 | `Networking/TCPConnection.swift` | One `NWConnection` carrying frames: `start`, `send`, `receive(timeout:)`, `close`. Inbound from `TCPListener`, or outbound with `init(host:port:)`. |
 | `Networking/TCPListener.swift` | One `NWListener`: `start()` returns the bound port, accepted connections arrive on `connections`, `stop()`. Local-link peers only by default. |
+| `Networking/SecureChannel.swift` | An authenticated, encrypted connection: the Noise handshake and session on a `TCPConnection`. `respond` (Mac) or `initiate`, then `send` and `receive` a `PeerMessage`. Also `SecureChannelError`. |
+| `Networking/PeerMessage.swift` | The messages inside a `SecureChannel` (shared contract below), and `DeviceDescription`. |
 | `Networking/NetworkError.swift` | Transport errors, plus mapping from `NWError`. |
 | `Validation/DeviceIdentifier.swift` | The rule for a remote device id: 1–128 ASCII characters from `[A-Za-z0-9-_.]`. Used by pairing and the trusted-device store. |
 | `UI/Theme.swift` | Light-only design tokens: the selected palette's accent and ink, shared neutrals and status colors, type, card style, and button styles. |
@@ -424,6 +431,29 @@ frame = length (2 bytes, unsigned big-endian) || payload (length bytes)
 - Golden vector: payload `"hello"` is `00 05 68 65 6c 6c 6f` (`MessageFrameTests.golden`).
 - The transport is plain TCP, with no TLS. Encryption and authentication come from the secure session on top of it.
 
+Contract Android must match (secure channel):
+
+- Protocol: `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-noise` on both platforms. The phone is the initiator and knows the Mac's long-term key in advance. Each Noise message is one TCP frame.
+- After the three handshake messages, each frame is one encrypted `PeerMessage`: type (1 byte) || JSON body.
+
+| Type | Message | Direction | Body |
+|---|---|---|---|
+| `01` | `pairRequest` | phone → Mac | `{"sid": "<lowercase uuid>", "device": <device>}` |
+| `02` | `pairDetails` | Mac → phone | `<device>` |
+| `03` | `pairConfirm` | phone → Mac | none |
+| `04` | `pairAccept` | Mac → phone | none |
+| `05` | `pairStored` | phone → Mac | none |
+| `06` | `pairReject` | either way | `{"reason": "declined" \| "expired" \| "refused"}` |
+
+- `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
+- Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
+
+Secure channel invariants:
+- A finished handshake proves which key the peer holds. It does not make that key trusted: the caller checks `remotePublicKey`.
+- Any error closes the connection: a failed handshake, an altered or replayed message, an unexpected message, a timeout.
+- One task sends and one task receives at a time. Noise numbers its messages, so they must leave in the order they were encrypted.
+- `DeviceDescription` is untrusted. Decoding checks only its shape.
+
 Networking invariants:
 - Everything received is untrusted. The header is checked before the payload is read, so a peer can never make us buffer more than 65535 bytes. A bad header closes the connection, because the stream cannot be resynchronised.
 - `receive(timeout:)` applies the deadline to the whole frame, so a peer cannot hold a connection open by trickling bytes. A timeout closes the connection.
@@ -442,9 +472,14 @@ Mutex invariants:
 Record confirmed technical decisions here (date, decision, rationale).
 
 - **2026-12-21: The long-term device identity is an X25519 key pair.** The public key is exchanged as its 32 raw bytes. The fingerprint is the lowercase hex SHA-256 of those 32 bytes. The private key is stored as 32 raw bytes in the data-protection keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`. *Rationale:* X25519 (RFC 7748) is the static key type used by Noise `_25519_` handshakes, so the identity can serve as a Noise static key directly. It is also available on Android. Raw 32-byte keys need no extra encoding to stay compatible across platforms. Keeping the key on this device only meets the "never store private keys in ordinary files" rule (§11).
-- **2026-12-21: The pairing shared secret is derived with HKDF-SHA256 from an X25519 key agreement against a per-session ephemeral key.** Inputs: `ikm = X25519(Mac ephemeral private, Android public)`, `salt = 16 raw bytes of sessionId (UUID)`, `info = UTF-8 "orbynx/pairing/v1"`, output 32 bytes. Remote keys that are not 32 bytes or that match our own key are rejected, and so is an all-zero X25519 result. *Rationale:* it uses only standard primitives (RFC 7748, RFC 5869) that Android can reproduce exactly. The session-id salt binds the secret to one pairing session, which prevents reuse or replay across sessions. The versioned `info` string lets the derivation change later without the two versions being confused. Any change to these inputs must ship on macOS and Android together.
-- **2026-12-21: The pairing QR payload is a versioned `orbynx://pair?...` URI** (format in "Pairing" above). *Rationale:* a URI is plain text any QR scanner reads, a custom scheme lets the Android scanner reject unrelated codes (and could open the app from the system camera later), and Android parses it with standard URI tools. Base64url and strict percent-encoding keep each value to one canonical form. The payload only carries public data: the ephemeral public key, endpoint, session id and expiry. Changes ship on macOS and Android together, behind a new `v`.
-- **2026-12-21: The pairing request carries Android's long-term identity key, and that key is pinned.** `remotePublicKey` in a pairing request is Android's 32-byte X25519 identity key. It is the input to the pairing key agreement and the key stored on approval. *Rationale:* pinning the key the device actually used in the handshake ties the stored trust to the pairing. X25519 is also the Noise static key type, so the same key can authenticate later Noise sessions. Android must send its identity key here, not a per-session key.
+- _Replaced on 2026-12-22 by the Noise session._ **2026-12-21: The pairing shared secret is derived with HKDF-SHA256 from an X25519 key agreement against a per-session ephemeral key.** Inputs: `ikm = X25519(Mac ephemeral private, Android public)`, `salt = 16 raw bytes of sessionId (UUID)`, `info = UTF-8 "orbynx/pairing/v1"`, output 32 bytes. Remote keys that are not 32 bytes or that match our own key are rejected, and so is an all-zero X25519 result. *Rationale:* it uses only standard primitives (RFC 7748, RFC 5869) that Android can reproduce exactly. The session-id salt binds the secret to one pairing session, which prevents reuse or replay across sessions. The versioned `info` string lets the derivation change later without the two versions being confused. Any change to these inputs must ship on macOS and Android together.
+- _`pk` changed on 2026-12-22, see below._ **2026-12-21: The pairing QR payload is a versioned `orbynx://pair?...` URI** (format in "Pairing" above). *Rationale:* a URI is plain text any QR scanner reads, a custom scheme lets the Android scanner reject unrelated codes (and could open the app from the system camera later), and Android parses it with standard URI tools. Base64url and strict percent-encoding keep each value to one canonical form. The payload only carries public data: the ephemeral public key, endpoint, session id and expiry. Changes ship on macOS and Android together, behind a new `v`.
+- _Since 2026-12-22 the Noise handshake proves this key, and no message carries it._ **2026-12-21: The pairing request carries Android's long-term identity key, and that key is pinned.** `remotePublicKey` in a pairing request is Android's 32-byte X25519 identity key. It is the input to the pairing key agreement and the key stored on approval. *Rationale:* pinning the key the device actually used in the handshake ties the stored trust to the pairing. X25519 is also the Noise static key type, so the same key can authenticate later Noise sessions. Android must send its identity key here, not a per-session key.
 - **2026-12-21: Trusted devices are stored with SwiftData, local only.** One `TrustedDevice` model behind `TrustedDeviceStore`; no CloudKit. *Rationale:* SwiftData is Apple's built-in persistence for SwiftUI apps and needs no dependency. The store only holds public data (no private keys), so an app-container file is acceptable under §11. Trust must not leave the device or depend on a cloud service (§7). This is a macOS storage choice and is not part of the cross-platform contract; Android picks its own storage.
 - **2026-12-21: The device-to-device transport is TCP over Apple's Network framework, with 2-byte big-endian length-prefixed frames.** The Mac listens with `NWListener` and talks over `NWConnection`. Android connects with a plain TCP socket. Frame format in "Shared" above. *Rationale:* TCP over the local network needs no cloud service (§7), and Android's standard socket API reads and writes it directly. Network framework is Apple's supported networking API, and needs no dependency. A 2-byte length is the framing the Noise specification suggests for stream transports and matches Noise's 65535-byte message limit, so Noise messages can travel in these frames unchanged. Framing is part of the cross-platform contract: changes ship on macOS and Android together.
-- _Still open:_ Noise Protocol Framework is the preferred candidate for secure sessions but is not finalized (pattern, cipher and hash are not chosen yet).
+- **2026-12-22: Secure sessions use `Noise_XK_25519_ChaChaPoly_BLAKE2s` from `orbynx-noise`.** `orbynx-noise` is our Rust library on `snow`, exported to Swift and Kotlin with UniFFI. The app links its local Swift package, `../orbynx-noise/packages/apple`. *Rationale:* both apps run the same handshake code. In XK the phone knows the Mac's key before it connects, so it cannot be tricked into pairing with another computer.
+- **2026-12-22: Messages inside the secure channel are 1 type byte followed by JSON.** *Rationale:* fields can be added without breaking older versions, and both platforms have a maintained JSON library.
+- **2026-12-22: The QR code carries the Mac's long-term key, as payload version 2.** *Rationale:* Noise XK needs the Mac's key before connecting, and it proves which Mac the phone reached. Android reads version 2 since 2026-12-23.
+- **2026-12-22: A session is valid only while `expiry_time - current_time > 0`, with no tolerance.** `exp` is Unix time (UTC), so time zones don't matter. The Mac's clock decides, and is checked again just before storing.
+- **2026-12-22: The same phone may link again if its id and key are unchanged.** *Rationale:* it repairs a pairing that only one side still has. A changed key is still refused.
+- **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.
