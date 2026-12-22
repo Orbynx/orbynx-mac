@@ -6,7 +6,7 @@ Orbynx securely links a user's own devices and lets them talk directly over the 
 
 ## 1. Current state and next task
 
-**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. See §8 for what is tested and what is not.
+**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While the app is open, the phone announces itself, so a linked Mac can show that it is nearby. See §8 for what is tested and what is not.
 
 **Mac, already built:** its side of the same. Neither app can reconnect to a linked device yet.
 
@@ -18,7 +18,9 @@ Build in this order. Finish and test each step before starting the next.
 4. **Pairing (done).** Device details, user approval on both sides, storing the trusted Mac. The steps were in `docs/noise-pairing-plan.md`.
 5. **Next: reconnect** with the stored identity, and **revoke**.
 
-Out of scope until all five work: file transfer, notifications, clipboard, calls, automatic discovery.
+**The Mac finds the phone, never the other way round** (decided by the user on 2026-12-23). Don't add a search for Macs here.
+
+Out of scope until all five work: file transfer, notifications, clipboard, calls.
 
 Update this section and §8 whenever a step is completed.
 
@@ -128,6 +130,15 @@ The Noise session replaces the HKDF pairing secret of earlier versions. The prot
 
 They travel as JSON in the `<device>` object of §4.4.
 
+### 4.6 Announcing the phone
+
+`PhoneAnnouncer` implements it. The Mac's side is `DeviceDiscovery`.
+
+- mDNS service type `_orbynx._tcp`, in the `local` domain, with no TXT record.
+- The name is the first 16 characters of this phone's fingerprint. Vector: 32 zero bytes give `66687aadf862bd77`. The system adds ` (2)` if the name is taken, and the Mac accepts that.
+- The announced port must accept TCP connections: the Mac connects every 20 seconds to check that the phone is really there. Close them at once, and read nothing.
+- A visitor is unknown. Reconnecting must run the Noise handshake on this port before it trusts anyone.
+
 ## 5. Project facts
 
 - Package and namespace: `com.orbynx.orbynx_android`. One module, `:app`.
@@ -143,6 +154,7 @@ They travel as JSON in the `<device>` object of §4.4.
 
 Permissions and backup:
 - `CAMERA` and, on API 37 and later, `ACCESS_LOCAL_NETWORK` are requested when the scanner opens. Android 17 blocks local network access without the second one ([official guide](https://developer.android.com/privacy-and-security/local-network-permission)). Do not request it on older versions.
+- The announcement needs the same local network permission. It does not ask for it: without it, it tries again every 10 seconds.
 - Backup and device transfer are off for everything, so a restored phone cannot copy another's identity.
 
 ## 6. Code layout and conventions
@@ -154,11 +166,11 @@ app/src/main/java/com/orbynx/orbynx_android/
   app/            OrbynxApplication (creates the services), MainActivity, MainViewModel, splash, themes screen
   security/       DeviceIdentity, DeviceIdentityManager, KeystoreStorage
   pairing/        PairingPayload, PairingSessionValidator, PairingService, ScanScreen, CameraScanner
-  devices/        TrustedMac, ThisPhone, DeviceDatabase, DeviceStorageError, DeviceStorageManager, DevicesScreen
+  devices/        TrustedMac, ThisPhone, PhoneAnnouncer, DeviceDatabase, DeviceStorageError, DeviceStorageManager, DevicesScreen
   communication/  SecureChannel, PeerMessage
   shared/         TCPConnection, MessageFrame, NetworkError, LocalNetwork, theme, common UI
 app/src/test/          unit tests, same folders
-app/src/androidTest/   tests that need a device (Keystore, X25519, Room, Noise)
+app/src/androidTest/   tests that need a device (Keystore, X25519, Room, Noise, mDNS)
 ```
 
 - Kotlin only. Keep protocol code (payload, framing, key derivation) free of Android classes, so it runs in fast JVM unit tests.
@@ -240,6 +252,7 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 - `PeerMessage`: the messages and their encoding. `DeviceDescription` is untrusted: decoding checks only its shape.
 - `TCPConnection`: frames over a socket. Cancelling or timing out closes it. Reads are not buffered, so nothing can be read after a close.
 - `DeviceStorageManager`: the only code that uses the database. `devices` are the Macs approved on both devices, with their pinned key (table `trusted_macs`). `checkCanTrust`, `trust`, `revoke`. A known id with another key throws `IdentityChanged`, and a known key under another id throws `IdentityInUse`. The check and the write are one transaction. Linking again with the same id and key updates only the name, model and system. Only `PairingService` calls `trust`.
+- `PhoneAnnouncer`: `run()` announces this phone while a Mac is linked, until cancelled (§4.6). `MainActivity` runs it, through `MainViewModel.announcing`, while the app is on screen and for 5 seconds after, so turning the phone does not interrupt it. In the background the phone is offline for the Mac. Close the port to end a pending `accept`: it ignores cancellation, and waiting for it hangs.
 - `ThisPhone`: what Macs are told about this phone. The id is random and kept in preferences.
 - `KeystoreStorage`: secrets in `noBackupFilesDir`, encrypted with a Keystore AES key. It never overwrites a secret.
 
@@ -247,9 +260,11 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **Checked on 2026-12-23:** the app on the emulator, with its real screens, paired with the real Mac code over TCP: the Mac approving first and last, the Mac declining, linking again, and removing the Mac. The code came from adb, not the camera.
 **Confirmed by the user on 2026-12-23:** linking a real phone (CPH2603, Android 15) with the running Mac app, with the Mac on the phone's hotspot.
 **Release build, checked on 2026-12-23 on the emulator:** it opens, keeps the phone's identity, opens the scanner, and pairs with the real Mac code (linked, declined, still linked after a restart). The QR code was a picture read by ML Kit in a test copy of the build, not the camera.
+**Announcing, checked on 2026-12-23:** the real phone (Android 15), locked and with the Mac on its hotspot, was found and reached by the Mac, using a test that ran the announcer. On the emulator, the app announced only while a Mac was linked and the app was open, and turning it did not interrupt that. Not tested: opening the app itself on the real phone.
 **Not tested yet:** the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
 
 **Decisions**
+- **2026-12-23: The phone announces itself and never looks for Macs**, with Android's own `NsdManager`. *Reason:* the user wants the phone to be reached from the Mac. No new dependency is needed.
 - **2026-12-22: JCA for cryptography, not Tink.** Tink marks its `X25519` class as alpha and not for production. JCA has X25519 from API 33, so `minSdk` is 33.
 - **2026-12-22: The identity key is encrypted by a Keystore key, not created inside Keystore.** Noise libraries usually need the raw private key. The file holds the 32-byte public key followed by the 32-byte private key.
 - **2026-12-22: Room for saved Macs.** Every schema change needs a migration and a device test that opens a file of the old version. Commit the files in `app/schemas`.
