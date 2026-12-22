@@ -239,6 +239,7 @@ orbynx-mac/
   Shared/              cross-feature, non-crypto utilities (incl. UI theme)
 orbynx-macTests/       mirrors the source folders
 scripts/test.sh        test runner (see below)
+scripts/run.sh         builds and launches the Debug app, then follows its log (`--help`)
 ```
 
 - The default actor isolation is MainActor. Domain and crypto types are marked `nonisolated` and `Sendable`.
@@ -267,7 +268,7 @@ Invariants:
 - The data-protection keychain needs the `keychain-access-groups` entitlement (`orbynx-mac.entitlements`). Without it, `SecItem*` calls fail with -34018.
 
 Not implemented yet:
-- Noise handshake and transport.
+- Noise handshake and the encrypted session. The plain TCP transport it will run on is in `Shared/Networking`.
 
 The trusted-device store, revocation and changed-identity detection are in Devices (`TrustedDeviceStore`).
 
@@ -281,7 +282,8 @@ The trusted-device store, revocation and changed-identity detection are in Devic
 | `PairingService.swift` | The flow coordinator (`@Observable`, MainActor). It is the **only** entry point for the UI and the network layer. Stores the device in `TrustedDeviceStore` on approval. |
 | `PairingError.swift` | Pairing errors, plus mapping from `KeyAgreementError`. |
 | `PairingPayload.swift` | The QR payload of a session: encodes it as an `orbynx://pair` URI, and decodes/validates one (pins the format in tests). |
-| `LinkDeviceView.swift` | "Link New Device" screen: starts a session through `PairingService`, shows its QR code, countdown and expired/error states. Cancels the session when it leaves the screen. |
+| `PairingListener.swift` | The TCP listener for pairing (`@Observable`, MainActor), on `TCPListener`. Runs only while Link New Device is open. Accepts one device at a time and, for now, echoes every frame back (test exchange). |
+| `LinkDeviceView.swift` | "Link New Device" screen: starts `PairingListener`, then a session through `PairingService` whose QR code carries the listener's port. Shows the QR code, countdown, connected-device and expired/error states. Cancels the session and stops the listener when it leaves the screen. |
 
 State machine:
 
@@ -334,13 +336,19 @@ Invariants:
 - A device already linked, linked with another key, or whose key is linked under another id, fails in `handleIncomingPairing`, before the user is asked. Pairing it again needs a revoke first.
 - `remoteDetails` (`DeviceDetails`) is untrusted. Invalid details fail the session with `invalidRemoteDeviceDetails`.
 
+Listener invariants:
+- The QR code is shown only after `PairingListener.start()` returns, so its endpoint already accepts connections. The port in the QR code is the bound port; `PairingListener.defaultPort` (47000) is fixed for now so a test client can hard-code it.
+- The listener runs only while Link New Device is on screen. Leaving it, or Back, calls `stop()`, which also closes the open connection.
+- One connection at a time: others are closed as soon as they arrive. A connection that sends no complete frame within `idleTimeout` (30 s) is closed.
+- `start()` is idempotent while starting or listening. `stop()` during a start abandons it (`connectionClosed`). If the listener dies, `status` becomes `failed` and the Link screen offers Try Again, which starts a new one.
+- Nothing received yet reaches `PairingService`: the only behavior is the echo. Debug builds also log each message's text (escaped and shortened); release builds log only its size. Remove that logging with the echo. `connectedPeer` is a display address, not an identity.
+
 Not implemented yet:
-- The network listener and transport. `LinkDeviceView.listenerPort` (47000) is a placeholder, and the QR host is the Mac's first active IPv4 address (`LocalNetworkAddress`).
+- The pairing wire protocol on the TCP connection. The echo in `PairingListener.serve` is a placeholder for it. The QR host is the Mac's first active IPv4 address (`LocalNetworkAddress`).
 - Noise handshake integration.
 - User-facing fingerprint or SAS confirmation.
-- Persisting the trusted device after approval.
 - The QR payload does not carry the Mac's long-term identity or device name yet.
-- The wire format that carries the device id, identity key and `DeviceDetails` from Android (it arrives with the network layer).
+- The message format that carries the device id, identity key and `DeviceDetails` from Android inside the frames.
 - The approval screen (the `verifying` state only shows a status line).
 
 ### Devices (`orbynx-mac/Features/Devices/`)
@@ -379,7 +387,7 @@ Not implemented yet:
 
 | File | Responsibility |
 |---|---|
-| `RootView.swift` | Splash, then routes between Devices and Link New Device. Owns the single `PairingService`. The header shows this Mac's identity fingerprint and the Themes button (⇧⌘T), which opens the theme gallery. |
+| `RootView.swift` | Splash, then routes between Devices and Link New Device. Owns the single `PairingService` and `PairingListener`. The header shows this Mac's identity fingerprint and the Themes button (⇧⌘T), which opens the theme gallery. |
 | `SplashView.swift` | The launch animation (shortened when Reduce Motion is on). |
 
 ### Shared (`orbynx-mac/Shared/`)
@@ -387,8 +395,13 @@ Not implemented yet:
 | File | Responsibility |
 |---|---|
 | `Concurrency/Mutex+Dictionary.swift` | `Mutex.updateValue(forKey:ifMissing:_:)`: an atomic lookup, in-place mutation and write-back on a `Mutex<[Key: Element]>`. |
+| `Concurrency/OneShotContinuation.swift` | A continuation that several callbacks may resume; only the first wins. Bridges Network framework callbacks and timeouts to one `await`. |
 | `QRCode/QRCodeMatrix.swift` | Encodes text as a QR module grid (Core Image, ISO/IEC 18004), quiet zone trimmed. |
 | `Networking/LocalNetworkAddress.swift` | This Mac's primary non-loopback, non-link-local IPv4 address. |
+| `Networking/MessageFrame.swift` | The 2-byte length-prefixed frame format on TCP (shared contract below). |
+| `Networking/TCPConnection.swift` | One `NWConnection` carrying frames: `start`, `send`, `receive(timeout:)`, `close`. Inbound from `TCPListener`, or outbound with `init(host:port:)`. |
+| `Networking/TCPListener.swift` | One `NWListener`: `start()` returns the bound port, accepted connections arrive on `connections`, `stop()`. Local-link peers only by default. |
+| `Networking/NetworkError.swift` | Transport errors, plus mapping from `NWError`. |
 | `Validation/DeviceIdentifier.swift` | The rule for a remote device id: 1–128 ASCII characters from `[A-Za-z0-9-_.]`. Used by pairing and the trusted-device store. |
 | `UI/Theme.swift` | Light-only design tokens: the selected palette's accent and ink, shared neutrals and status colors, type, card style, and button styles. |
 | `UI/ThemePalette.swift` | The four palettes (Obsidian is the default, then Emerald, Sapphire and Copper) and `ThemeStore`, which saves the choice in user defaults under `orbynx.theme`. |
@@ -400,6 +413,25 @@ Theme invariants:
 - A view that previews a specific palette (the gallery, `OrbitMark(palette:)`) takes the `ThemePalette` as a parameter.
 - Neutrals and status colors (connected, warning, danger) are the same in every palette.
 - Palette ids are saved, so never rename one. An unknown saved id falls back to the default.
+
+Contract Android must match (TCP framing):
+
+```
+frame = length (2 bytes, unsigned big-endian) || payload (length bytes)
+1 <= length <= 65535; a zero length is invalid
+```
+
+- Golden vector: payload `"hello"` is `00 05 68 65 6c 6c 6f` (`MessageFrameTests.golden`).
+- The transport is plain TCP, with no TLS. Encryption and authentication come from the secure session on top of it.
+
+Networking invariants:
+- Everything received is untrusted. The header is checked before the payload is read, so a peer can never make us buffer more than 65535 bytes. A bad header closes the connection, because the stream cannot be resynchronised.
+- `receive(timeout:)` applies the deadline to the whole frame, so a peer cannot hold a connection open by trickling bytes. A timeout closes the connection.
+- Cancelling the task that waits in `start`, `send` or `receive` closes the connection. A closed connection or stopped listener is never reused: make a new one.
+- Only one task calls `receive` at a time. Each `send` is one write, so concurrent sends never interleave frames.
+- `TCPListener` uses `acceptLocalOnly` by default: peers outside the local link (through a router or VPN) are refused. Tests turn it off to use loopback.
+- The app needs `com.apple.security.network.server` (listening) and `com.apple.security.network.client` (outbound connections; tests connect over loopback) in `orbynx-mac.entitlements`, and `NSLocalNetworkUsageDescription` (`INFOPLIST_KEY_` in the project). Without the entitlements, sandboxed `NWListener`/`NWConnection` calls fail with `EPERM`.
+- Tests use `TCPListener(port: 0, localLinkOnly: false)` and `PairingListener(port: 0, localLinkOnly: false, ...)`.
 
 Mutex invariants:
 - The whole update runs under a single lock acquisition, and the body must not block.
@@ -414,4 +446,5 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-21: The pairing QR payload is a versioned `orbynx://pair?...` URI** (format in "Pairing" above). *Rationale:* a URI is plain text any QR scanner reads, a custom scheme lets the Android scanner reject unrelated codes (and could open the app from the system camera later), and Android parses it with standard URI tools. Base64url and strict percent-encoding keep each value to one canonical form. The payload only carries public data: the ephemeral public key, endpoint, session id and expiry. Changes ship on macOS and Android together, behind a new `v`.
 - **2026-12-21: The pairing request carries Android's long-term identity key, and that key is pinned.** `remotePublicKey` in a pairing request is Android's 32-byte X25519 identity key. It is the input to the pairing key agreement and the key stored on approval. *Rationale:* pinning the key the device actually used in the handshake ties the stored trust to the pairing. X25519 is also the Noise static key type, so the same key can authenticate later Noise sessions. Android must send its identity key here, not a per-session key.
 - **2026-12-21: Trusted devices are stored with SwiftData, local only.** One `TrustedDevice` model behind `TrustedDeviceStore`; no CloudKit. *Rationale:* SwiftData is Apple's built-in persistence for SwiftUI apps and needs no dependency. The store only holds public data (no private keys), so an app-container file is acceptable under §11. Trust must not leave the device or depend on a cloud service (§7). This is a macOS storage choice and is not part of the cross-platform contract; Android picks its own storage.
+- **2026-12-21: The device-to-device transport is TCP over Apple's Network framework, with 2-byte big-endian length-prefixed frames.** The Mac listens with `NWListener` and talks over `NWConnection`. Android connects with a plain TCP socket. Frame format in "Shared" above. *Rationale:* TCP over the local network needs no cloud service (§7), and Android's standard socket API reads and writes it directly. Network framework is Apple's supported networking API, and needs no dependency. A 2-byte length is the framing the Noise specification suggests for stream transports and matches Noise's 65535-byte message limit, so Noise messages can travel in these frames unchanged. Framing is part of the cross-platform contract: changes ship on macOS and Android together.
 - _Still open:_ Noise Protocol Framework is the preferred candidate for secure sessions but is not finalized (pattern, cipher and hash are not chosen yet).
