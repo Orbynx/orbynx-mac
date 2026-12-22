@@ -4,8 +4,8 @@ import Network
 /// One TCP connection, carrying `MessageFrame`s. Wraps an `NWConnection`.
 ///
 /// An inbound connection comes from `TCPListener.connections`. An outbound
-/// one is made with `TCPConnection(host:port:)`. Either way, call `start`
-/// once, then `send` and `receive` whole messages.
+/// one is made with `TCPConnection(host:port:)` or `TCPConnection(to:)`.
+/// Either way, call `start` once, then `send` and `receive` whole messages.
 ///
 /// - Everything received is untrusted: frames are length-checked before any
 ///   payload is read, and a payload is never larger than
@@ -38,6 +38,12 @@ nonisolated final class TCPConnection: Sendable {
             throw .failed("invalid address \(host):\(port)")
         }
         self.init(NWConnection(host: NWEndpoint.Host(host), port: port, using: Self.parameters()))
+    }
+
+    /// An outbound connection to a Bonjour service. The system looks up its
+    /// address. Call `start` to connect.
+    convenience init(to endpoint: NWEndpoint) {
+        self.init(NWConnection(to: endpoint, using: Self.parameters()))
     }
 
     /// TCP options both directions use: no Nagle delay (messages are small
