@@ -7,5 +7,12 @@
 	<array>
 		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	</array>
+	<!-- Lets the sandboxed app accept TCP connections (PairingListener / TCPListener). -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<!-- Lets the sandboxed app open TCP connections (TCPConnection(host:port:)): the
+	     loopback test client now, and reconnecting to a trusted device later. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>
