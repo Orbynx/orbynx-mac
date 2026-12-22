@@ -12,6 +12,8 @@ struct RootView: View {
     /// pairing is not offered when there is nowhere to store the device.
     @State private var deviceStore: TrustedDeviceStore?
     @State private var pairing: PairingService?
+    /// Runs only while the Link New Device screen is open.
+    @State private var pairingListener = PairingListener()
     @State private var storageError: String?
     @State private var route = Route.devices
     @State private var showSplash = true
@@ -40,7 +42,7 @@ struct RootView: View {
                                 ))
                         case .linkDevice:
                             if let pairing {
-                                LinkDeviceView(service: pairing) { navigate(to: .devices) }
+                                LinkDeviceView(service: pairing, listener: pairingListener) { navigate(to: .devices) }
                                     .transition(.asymmetric(
                                         insertion: .opacity.combined(with: .offset(x: 60)),
                                         removal: .opacity.combined(with: .offset(x: 60))

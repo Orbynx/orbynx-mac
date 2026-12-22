@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// "Link New Device": starts a pairing session and shows its QR code.
+/// "Link New Device": starts the pairing listener and a pairing session,
+/// and shows the session's QR code.
 ///
-/// Talks only to `PairingService`. Leaving the screen cancels the session,
+/// The QR code appears only once `PairingListener` accepts connections, so
+/// the endpoint it carries is reachable. Talks to `PairingService` for the
+/// session. Leaving the screen cancels the session and stops the listener,
 /// so a QR code is never valid after it is off screen.
 struct LinkDeviceView: View {
     let service: PairingService
+    let listener: PairingListener
     var onClose: () -> Void
-
-    /// Placeholder until the network listener exists: the port the listener
-    /// will accept pairing connections on.
-    static let listenerPort: UInt16 = 47000
 
     private struct Code: Equatable {
         let sessionId: UUID
@@ -21,6 +21,7 @@ struct LinkDeviceView: View {
     @State private var code: Code?
     @State private var setupError: String?
     @State private var appeared = false
+    @State private var startTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,7 +44,12 @@ struct LinkDeviceView: View {
             appeared = true
             if code == nil { startSession() }
         }
-        .onDisappear { service.cancelPairing() }
+        .onDisappear {
+            startTask?.cancel()
+            startTask = nil
+            service.cancelPairing()
+            listener.stop()
+        }
     }
 
     // MARK: - Top bar
@@ -52,6 +58,7 @@ struct LinkDeviceView: View {
         HStack {
             Button {
                 service.cancelPairing()
+                listener.stop()
                 onClose()
             } label: {
                 Label("Devices", systemImage: "chevron.left")
@@ -159,6 +166,9 @@ struct LinkDeviceView: View {
             return OverlayMessage(symbol: "wifi.exclamationmark", title: "Can't create a code", detail: setupError, action: "Try Again")
         }
         guard let session = service.currentSession, code != nil else { return nil }
+        if case .failed(let error) = listener.status, !session.state.isCompleted {
+            return OverlayMessage(symbol: "wifi.exclamationmark", title: "Can't receive connections", detail: error.localizedDescription, action: "Try Again")
+        }
         switch session.state {
         case .expired:
             return OverlayMessage(symbol: "clock.arrow.circlepath", title: "Code expired", detail: "Codes last two minutes.", action: "New Code")
@@ -247,7 +257,7 @@ struct LinkDeviceView: View {
 
     private func statusText(for state: PairingState) -> String {
         switch state {
-        case .waitingForDevice: "Waiting for your device…"
+        case .waitingForDevice: listener.connectedPeer == nil ? "Waiting for your device…" : "Device connected"
         case .exchangingKeys: "Securing the connection…"
         case .verifying: "Confirm on both devices"
         case .paired: "Linked"
@@ -257,6 +267,12 @@ struct LinkDeviceView: View {
     }
 
     private func startSession() {
+        startTask?.cancel()
+        startTask = Task { await beginSession() }
+    }
+
+    /// Starts the listener first, then the session whose QR code points at it.
+    private func beginSession() async {
         do {
             guard let host = LocalNetworkAddress.primaryIPv4() else {
                 service.cancelPairing()
@@ -264,13 +280,17 @@ struct LinkDeviceView: View {
                 setupError = "Connect this Mac to Wi-Fi or Ethernet, then try again."
                 return
             }
-            let endpoint = try PairingEndpoint(host: host, port: Self.listenerPort)
+            let port = try await listener.start()
+            // The screen closed, or Try Again was pressed, while waiting.
+            guard !Task.isCancelled else { return }
+            let endpoint = try PairingEndpoint(host: host, port: port)
             let session = try service.startPairing(endpoint: endpoint)
             let payload = PairingPayload(session: session).encoded()
             let matrix = try QRCodeMatrix(content: payload)
             setupError = nil
             code = Code(sessionId: session.sessionId, payload: payload, matrix: matrix)
         } catch {
+            guard !Task.isCancelled else { return }
             service.cancelPairing()
             code = nil
             setupError = error.localizedDescription
@@ -375,6 +395,7 @@ private struct CompactLabelStyle: LabelStyle {
         service: PairingService(
             deviceStore: try! TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true))
         ),
+        listener: PairingListener(),
         onClose: {}
     )
         .frame(width: 1000, height: 660)
