@@ -7,8 +7,8 @@
 #   scripts/run.sh --no-build  # launch the last build
 #   scripts/run.sh -v          # full xcodebuild output
 #
-# A copy started earlier from the same build is quit first. Copies built
-# elsewhere are left alone.
+# A copy started earlier from the same build is quit first, also one that Xcode
+# is running. Copies built elsewhere are left alone.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -60,7 +60,16 @@ running_pids() {
 old=$(running_pids)
 if [[ -n "$old" ]]; then
   echo "Quitting the running copy…"
-  kill $old 2>/dev/null || true
+  for pid in $old; do
+    # Xcode's debugger catches signals and pauses the app instead of letting it
+    # quit. Its helper, the app's parent, must end too, as with Stop in Xcode.
+    parent=$(ps -o ppid= -p "$pid" | tr -d ' ' || true)
+    if [[ -n "$parent" && "$(ps -o comm= -p "$parent" || true)" == */debugserver ]]; then
+      kill -KILL "$pid" "$parent" 2>/dev/null || true
+    else
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
   for _ in {1..50}; do
     [[ -z "$(running_pids)" ]] && break
     sleep 0.1
