@@ -186,18 +186,11 @@ private struct MetaItem<Content: View>: View {
 
 struct StatusPill: View {
     let status: LinkedDevice.Status
-    @State private var pulse = false
 
     var body: some View {
         HStack(spacing: 6) {
             ZStack {
-                if status == .connected {
-                    Circle()
-                        .fill(color.opacity(0.35))
-                        .frame(width: 7, height: 7)
-                        .scaleEffect(pulse ? 2.4 : 1)
-                        .opacity(pulse ? 0 : 1)
-                }
+                if status == .connected { PulsingRing(color: color) }
                 Circle().fill(color).frame(width: 7, height: 7)
             }
             Text(title)
@@ -207,10 +200,6 @@ struct StatusPill: View {
         .padding(.horizontal, 9)
         .frame(height: 22)
         .background(Capsule().fill(color.opacity(0.09)))
-        .onAppear {
-            guard status == .connected else { return }
-            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
-        }
     }
 
     private var title: String {
@@ -229,6 +218,23 @@ struct StatusPill: View {
         case .offline: Theme.tertiaryInk
         case .removed: Theme.warning
         }
+    }
+}
+
+/// Its own view, so that it starts whenever a device becomes connected.
+private struct PulsingRing: View {
+    let color: Color
+    @State private var pulse = false
+
+    var body: some View {
+        Circle()
+            .fill(color.opacity(0.35))
+            .frame(width: 7, height: 7)
+            .scaleEffect(pulse ? 2.4 : 1)
+            .opacity(pulse ? 0 : 1)
+            .onAppear {
+                withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
+            }
     }
 }
 
@@ -260,7 +266,7 @@ private struct EmptyDevicesView: View {
 // MARK: - Notice
 
 /// Something the user should know or fix.
-private struct NoticeView: View {
+struct NoticeView: View {
     let title: String
     let message: String
 

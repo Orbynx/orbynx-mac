@@ -54,6 +54,7 @@ struct RootView: View {
                             if let device = devices.first(where: { $0.id == id }) {
                                 DeviceView(
                                     device: device,
+                                    onRemove: { try connections?.unlink(id) },
                                     onClose: { navigate(to: .devices) }
                                 )
                                     .transition(.asymmetric(

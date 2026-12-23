@@ -4,9 +4,13 @@ import SwiftUI
 /// identity it is recognized by. Opened from its card.
 struct DeviceView: View {
     let device: LinkedDevice
+    /// Stops trusting the device. The page closes by itself then.
+    var onRemove: () throws -> Void
     var onClose: () -> Void
 
     @State private var appeared = false
+    @State private var isConfirmingRemoval = false
+    @State private var removalError: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,6 +21,8 @@ struct DeviceView: View {
                 .buttonStyle(SecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
                 Spacer()
+                Button("Remove Device…") { isConfirmingRemoval = true }
+                    .buttonStyle(SecondaryButtonStyle(isDestructive: true))
             }
             .padding(.horizontal, 44)
             .padding(.top, 8)
@@ -26,6 +32,12 @@ struct DeviceView: View {
                     header
                         .padding(.bottom, 12)
                         .entrance(appeared, delay: 0)
+                    if device.status == .removed {
+                        NoticeView(
+                            title: "\(device.name) removed this Mac",
+                            message: "To connect again, link it with a new code. Otherwise you can remove it here too."
+                        )
+                    }
                     HStack(alignment: .top, spacing: 18) {
                         InfoCard(title: "Device") {
                             InfoRow(label: "Name", value: device.name)
@@ -57,6 +69,19 @@ struct DeviceView: View {
             .scrollIndicators(.never)
         }
         .onAppear { appeared = true }
+        .alert("Remove \(device.name)?", isPresented: $isConfirmingRemoval) {
+            Button("Remove", role: .destructive) {
+                do { try onRemove() } catch { removalError = error.localizedDescription }
+            }
+            Button("Keep", role: .cancel) {}
+        } message: {
+            Text("This Mac will no longer trust it. You can link it again with a new code.")
+        }
+        .alert("The device couldn't be removed", isPresented: .constant(removalError != nil)) {
+            Button("OK") { removalError = nil }
+        } message: {
+            Text(removalError ?? "")
+        }
     }
 
     private var lastConnected: String {
@@ -139,6 +164,7 @@ private struct InfoRow: View {
             fingerprint: "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925",
             pairedAt: .now, lastConnectedAt: nil, status: .connected
         ),
+        onRemove: {},
         onClose: {}
     )
     .frame(width: 1040, height: 700)

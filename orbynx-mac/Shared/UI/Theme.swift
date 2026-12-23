@@ -98,20 +98,22 @@ struct PrimaryButtonStyle: ButtonStyle {
 /// A quiet, outlined secondary action.
 struct SecondaryButtonStyle: ButtonStyle {
     var height: CGFloat = 34
+    var isDestructive = false
 
     func makeBody(configuration: Configuration) -> some View {
-        SecondaryButton(configuration: configuration, height: height)
+        SecondaryButton(configuration: configuration, height: height, isDestructive: isDestructive)
     }
 
     private struct SecondaryButton: View {
         let configuration: Configuration
         let height: CGFloat
+        let isDestructive: Bool
         @State private var hovering = false
 
         var body: some View {
             configuration.label
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(isDestructive ? Theme.danger : Theme.ink)
                 .padding(.horizontal, height < 30 ? 11 : 14)
                 .frame(height: height)
                 .background(
