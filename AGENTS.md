@@ -229,7 +229,7 @@ No architecture, language, library, or implementation strategy is mandatory unle
 
 Read this section before you change a module. Update it in the same change whenever a module gains, loses or changes a responsibility or a cross-platform contract.
 
-**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx is open on both. Clicking a device opens its page, where it can be removed. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
+**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx is open on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and sidebar pages for the planned features, which say that they aren't available yet. The phone publishes both through the session. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
 
 `docs/orbynx-android-AGENTS.md` is a copy of `../orbynx-android/AGENTS.md`, which is the one to edit. Copy it here again after changing it.
 
@@ -239,14 +239,20 @@ Read this section before you change a module. Update it in the same change whene
 orbynx-mac/
   App/                 app shell: root view, routing, launch animation
   Security/            crypto + key storage (no feature logic)
-  Features/<Name>/     one folder per feature (Pairing, Devices, Appearance, ...)
-  Shared/              cross-feature, non-crypto utilities (incl. UI theme)
+  Communication/       how devices talk, without UI: SecureChannel
+    Messages/          what they say, one file per type of content
+    Transport/         TCP, frames, addresses and the Bonjour names
+  Features/<Name>/     one folder per feature (Pairing, Devices, Dashboard, Appearance)
+  Shared/              utilities that know nothing about devices (incl. UI theme)
 Info.plist             only NSBonjourServices; Xcode generates the rest from the build settings
 orbynx-macTests/       mirrors the source folders
 scripts/test.sh        test runner (see below)
 scripts/run.sh         builds and launches the Debug app, then follows its log (`--help`)
+scripts/install.sh     installs and opens both apps: the phone over wireless debugging first, then this Mac (`--help`)
 ```
 
+- Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing and Dashboard may use Devices, but Devices uses neither.
+- What a phone sends is a message, so its type goes in `Communication/Messages`, not in the feature that shows it.
 - The default actor isolation is MainActor. Domain and crypto types are marked `nonisolated` and `Sendable`.
 - Errors use typed `throws(...)`, with one error enum per layer. Every error enum conforms to `LocalizedError`.
 - Shared mutable state lives in `Synchronization.Mutex`, not in actors or locks.
@@ -274,6 +280,83 @@ Invariants:
 - The data-protection keychain needs the `keychain-access-groups` entitlement (`orbynx-mac.entitlements`). Without it, `SecItem*` calls fail with -34018.
 
 Sessions after pairing are in Devices (`DeviceSession`). The trusted-device store, revocation and changed-identity detection are in Devices (`TrustedDeviceStore`).
+
+### Communication (`orbynx-mac/Communication/`)
+
+| File | Responsibility |
+|---|---|
+| `SecureChannel.swift` | An authenticated, encrypted connection: the Noise handshake and session on a `TCPConnection`. `respond` (Mac) or `initiate`, then `send` and `receive` a `PeerMessage`. Also `SecureChannelError`. |
+| `Messages/PeerMessage.swift` | The messages inside a `SecureChannel` (shared contract below). |
+| `Messages/DeviceDescription.swift` | What a device says about itself. |
+| `Messages/ReportTopic.swift` | What a Mac can subscribe to. |
+| `Messages/BatteryStatus.swift` | A phone's battery, and its validation. |
+| `Messages/ScreenTime.swift` | A phone's screen time, and its validation. |
+| `Transport/TCPConnection.swift` | One `NWConnection` carrying frames: `start`, `send`, `receive(timeout:)`, `close`. Inbound from `TCPListener`, or outbound with `init(host:port:)` or `init(to:)` for a Bonjour service. |
+| `Transport/TCPListener.swift` | One `NWListener`: `start()` returns the bound port, accepted connections arrive on `connections`, `stop()`. Local-link peers only by default. |
+| `Transport/MessageFrame.swift` | The 2-byte length-prefixed frame format on TCP (shared contract below). |
+| `Transport/NetworkError.swift` | Transport errors, plus mapping from `NWError`. |
+| `Transport/OrbynxService.swift` | The Bonjour service type and names (shared contract below). |
+| `Transport/LocalNetworkAddress.swift` | This Mac's primary non-loopback, non-link-local IPv4 address. |
+
+Contract Android must match (TCP framing):
+
+```
+frame = length (2 bytes, unsigned big-endian) || payload (length bytes)
+1 <= length <= 65535; a zero length is invalid
+```
+
+- Golden vector: payload `"hello"` is `00 05 68 65 6c 6c 6f` (`MessageFrameTests.golden`).
+- The transport is plain TCP, with no TLS. Encryption and authentication come from the secure session on top of it.
+
+Contract Android must match (secure channel):
+
+- Protocol: `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-noise` on both platforms. The phone is the initiator and knows the Mac's long-term key in advance. Each Noise message is one TCP frame.
+- After the three handshake messages, each frame is one encrypted `PeerMessage`: type (1 byte) || JSON body.
+
+| Type | Message | Direction | Body |
+|---|---|---|---|
+| `01` | `pairRequest` | phone → Mac | `{"sid": "<lowercase uuid>", "device": <device>}` |
+| `02` | `pairDetails` | Mac → phone | `<device>` |
+| `03` | `pairConfirm` | phone → Mac | none |
+| `04` | `pairAccept` | Mac → phone | none |
+| `05` | `pairStored` | phone → Mac | none |
+| `06` | `pairReject` | either way | `{"reason": "declined" \| "expired" \| "refused"}` |
+| `10` | `hello` | both, once | `<device>` |
+| `11` | `ping` | Mac → phone | none |
+| `12` | `pong` | phone → Mac | none |
+| `13` | `notLinked` | either way | none |
+| `14` | `subscribe` | Mac → phone | `{"topics": ["battery", "screenTime"]}` |
+| `15` | `battery` | phone → Mac | `{"level", "state", "source"}` |
+| `16` | `screenTime` | phone → Mac | `{"access", "days": [{"date", "seconds", "hours", "apps": [{"id", "name", "seconds"}]}]}` |
+
+- `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
+- `subscribe`: the phone sends the current value of each topic at once, and again whenever it changes. A new `subscribe` replaces the last one, so sending it again refreshes. Unknown topics are ignored. The phone publishes nothing before it.
+- `battery`: `level` is 0 to 100. `state` is `charging`, `discharging`, `full`, `notCharging` or `unknown`. `source` is `ac`, `usb`, `wireless` or `dock`, and missing when nothing is plugged in. The Mac reads an unknown state as `unknown` and an unknown source as none.
+- `screenTime`: without the phone user's permission, `access` is false and `days` is empty. Otherwise at most 7 days, oldest first, the last one today. `date` is `YYYY-MM-DD` in the phone's time zone, `hours` has 24 values of 0 to 7200 seconds, `seconds` is at most 25 hours. At most 12 apps, longest first; `id` is the package name (1 to 255 bytes), and `name` has 1 to 40 characters and no control characters.
+- `01` to `06` are for pairing, `10` to `16` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
+- Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
+
+Secure channel invariants:
+- A finished handshake proves which key the peer holds. It does not make that key trusted: the caller checks `remotePublicKey`.
+- Any error closes the connection: a failed handshake, an altered or replayed message, an unexpected message, a timeout.
+- One task sends and one task receives at a time. Noise numbers its messages, so they must leave in the order they were encrypted.
+- `DeviceDescription` is untrusted. Decoding checks only its shape.
+
+Contract Android must match (discovery). The phone announces itself and the Mac searches, never the other way round:
+
+- Bonjour (mDNS) service type `_orbynx._tcp`, in the `local` domain, with no TXT record. It is also in `Info.plist`.
+- The instance name is the first 16 characters of the identity fingerprint. Vector: 32 zero bytes give `66687aadf862bd77` (`DeviceDiscoveryTests.namesFollowTheContract`).
+- Bonjour adds ` (2)` to a name that is taken. Compare only the first 16 characters; the rest must be empty or start with ` (`.
+- The advertised port must accept TCP connections. One that sends nothing is only a check: close it quietly.
+
+Networking invariants:
+- Everything received is untrusted. The header is checked before the payload is read, so a peer can never make us buffer more than 65535 bytes. A bad header closes the connection, because the stream cannot be resynchronised.
+- `receive(timeout:)` applies the deadline to the whole frame, so a peer cannot hold a connection open by trickling bytes. A timeout closes the connection.
+- Cancelling the task that waits in `start`, `send` or `receive` closes the connection. A closed connection or stopped listener is never reused: make a new one.
+- Only one task calls `receive` at a time. Each `send` is one write, so concurrent sends never interleave frames.
+- `TCPListener` uses `acceptLocalOnly` by default: peers outside the local link (through a router or VPN) are refused. Tests turn it off to use loopback.
+- The app needs `com.apple.security.network.server` (listening) and `com.apple.security.network.client` (outbound connections; tests connect over loopback) in `orbynx-mac.entitlements`, and `NSLocalNetworkUsageDescription` (`INFOPLIST_KEY_` in the project). Without the entitlements, sandboxed `NWListener`/`NWConnection` calls fail with `EPERM`.
+- Tests use `TCPListener(port: 0, localLinkOnly: false)` and `PairingListener(port: 0, localLinkOnly: false, ...)`.
 
 ### Pairing (`orbynx-mac/Features/Pairing/`)
 
@@ -356,19 +439,20 @@ Not implemented yet:
 
 | File | Responsibility |
 |---|---|
-| `TrustedDevice.swift` | SwiftData `@Model` of a trusted device: id, name, model, OS, kind, 32-byte public key, fingerprint, paired and last-connected times. |
-| `DeviceDetails.swift` | Name, model, OS and kind a device reports about itself, and their validation. |
-| `TrustedDeviceStore.swift` | The trusted-device store (`@Observable`, MainActor): check for conflicts, add, look up, authenticate a reconnection against the pinned key, record a connection, revoke. The **only** code that touches `TrustedDevice`. Only `PairingService` adds devices. |
-| `TrustedDeviceStoreError.swift` | Store errors. |
+| `Storage/TrustedDevice.swift` | SwiftData `@Model` of a trusted device: id, name, model, OS, kind, 32-byte public key, fingerprint, paired and last-connected times. |
+| `Storage/DeviceDetails.swift` | Name, model, OS and kind a device reports about itself, and their validation. |
+| `Storage/TrustedDeviceStore.swift` | The trusted-device store (`@Observable`, MainActor): check for conflicts, add, look up, authenticate a reconnection against the pinned key, record a connection, revoke. The **only** code that touches `TrustedDevice`. Only `PairingService` adds devices. |
+| `Storage/TrustedDeviceStoreError.swift` | Store errors. |
 | `ThisMac.swift` | `DeviceDescription.thisMac()`: what phones are told about this Mac. The id is random, kept in user defaults under `orbynx.installation-id`. |
-| `LinkedDevice.swift` | Read-only UI snapshot of a trusted device, plus its live status and when it was last seen. |
-| `DeviceDiscovery.swift` | Finds where linked phones are with Bonjour (`@Observable`, MainActor): `endpoints(of:)`. |
-| `DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `unlink`. |
-| `DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status, and `unlink` is how the UI removes a device. |
-| `DeviceView.swift` | The page of one linked device, opened from its card: name, model, OS, kind, status, last seen and last connected, linked date, id and full fingerprint. Takes a `LinkedDevice` from the live list, so its status stays current. Features for one device go here. |
-| `DevicesView.swift` | Home screen: device cards with status and fingerprint, empty state, storage and local-network notices, and the Link New Device button. |
+| `LinkedDevice.swift` | Read-only UI snapshot of a trusted device, plus its live status, when it was last seen, and its last battery status and screen time. |
+| `Session/DeviceDiscovery.swift` | Finds where linked phones are with Bonjour (`@Observable`, MainActor): `endpoints(of:)`. |
+| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
+| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, and `refresh` asks for new reports. |
+| `DevicesView.swift` | The first screen: a card for each linked device, and Link New Device. Also `DeviceTile`, and `NoDevicesView`, shown while no device is linked. |
+| `StatusDot.swift` | The title and color of a status, and its dot. |
+| `BatteryGlyph.swift` | The words and color for a `BatteryStatus`, and its small icon for the list and the sidebar. |
 
-`RootView` opens the store with `TrustedDeviceStore.openDefault()`, builds `PairingService`, `DeviceDiscovery` and `DeviceConnections` on it, and passes `connections.devices` to `DevicesView` and `DeviceView`.
+`RootView` opens the store with `TrustedDeviceStore.openDefault()`, builds `PairingService`, `DeviceDiscovery` and `DeviceConnections` on it, and passes `connections.devices` to `HomeView`.
 
 Store invariants:
 - Views get `LinkedDevice` value snapshots, never `TrustedDevice` objects, so UI code cannot change a pinned identity. `devices` (most recently paired first) is reloaded after every write.
@@ -395,8 +479,23 @@ Connection invariants:
 - Only `recordConnection` changes a stored name, model or system, and it validates them. It never changes the kind or the key.
 - Tests use `FakePhone`, which answers with the real Noise library over loopback.
 
+Report invariants:
+- `DeviceConnections` subscribes to every `ReportTopic` when a session opens. The phone then publishes by itself.
+- Reports are validated (`isValid`) before they reach the UI. An invalid one ends the session.
+- Reports stay in memory only, also after the phone left, and `unlink` forgets them. Never save or log them: screen time is private.
+
 Not implemented yet:
 - Renaming a device.
+
+### Dashboard (`orbynx-mac/Features/Dashboard/`)
+
+| File | Responsibility |
+|---|---|
+| `DashboardView.swift` | The Dashboard page of one device: notices, hero, screen time, and the question before removing it. |
+| `DeviceHero.swift` | The device's details, its battery, Refresh and Remove Device. |
+| `BatteryOrbit.swift` | The battery in the hero. |
+| `ScreenTimeSection.swift` | The day picker, the most used apps, and why there is no screen time. |
+| `ScreenTimeCharts.swift` | The week and the hours of one day, with Swift Charts. `DurationScale` picks round marks. |
 
 ### Appearance (`orbynx-mac/Features/Appearance/`)
 
@@ -408,8 +507,16 @@ Not implemented yet:
 
 | File | Responsibility |
 |---|---|
-| `RootView.swift` | Splash, then routes between Devices, one device's page and Link New Device. Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery` and `DeviceConnections`. The last two run while the window is open. The header shows this Mac's identity fingerprint and the Themes button (⇧⌘T), which opens the theme gallery. |
+| `RootView.swift` | Splash, then `HomeView`. Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery` and `DeviceConnections`. The last two run while the window is open. |
+| `HomeView.swift` | The sidebar, and next to it the list of devices, a page of one device, or Link New Device. Takes plain values, so it can be previewed and tested without services. Remembers the open sidebar in user defaults (`orbynx.sidebar-open`). |
+| `Sidebar.swift` | The logo (opens and closes the sidebar, ⌃⌘S), Devices (⌘0), the device being shown with its battery and the list of others, its pages (⌘1 to ⌘8) and Themes (⇧⌘T). Closed, it is a rail of icons, and the logo turns into the open icon while the pointer is over it. |
+| `DevicePage.swift` | The pages of one device. Only Dashboard is `isAvailable`. A new feature gets its own `Features/<Name>/` folder and is shown by `HomeView`. |
+| `PlannedPageView.swift` | The page of a feature that isn't built yet. |
 | `SplashView.swift` | The launch animation (shortened when Reduce Motion is on). |
+
+UI invariants:
+- Opening the sidebar must never change the width of the content: `HomeView` only moves it, and the sidebar's rows keep their place. Laying out the charts in every frame made it stutter (frames of up to 68 ms, now at most 16 ms).
+- Device ids and fingerprints are not shown on this Mac, as the user decided. Users compare the six digits when they link a device.
 
 ### Shared (`orbynx-mac/Shared/`)
 
@@ -418,17 +525,10 @@ Not implemented yet:
 | `Concurrency/Mutex+Dictionary.swift` | `Mutex.updateValue(forKey:ifMissing:_:)`: an atomic lookup, in-place mutation and write-back on a `Mutex<[Key: Element]>`. |
 | `Concurrency/OneShotContinuation.swift` | A continuation that several callbacks may resume; only the first wins. Bridges Network framework callbacks and timeouts to one `await`. |
 | `QRCode/QRCodeMatrix.swift` | Encodes text as a QR module grid (Core Image, ISO/IEC 18004), quiet zone trimmed. |
-| `Networking/LocalNetworkAddress.swift` | This Mac's primary non-loopback, non-link-local IPv4 address. |
-| `Networking/MessageFrame.swift` | The 2-byte length-prefixed frame format on TCP (shared contract below). |
-| `Networking/TCPConnection.swift` | One `NWConnection` carrying frames: `start`, `send`, `receive(timeout:)`, `close`. Inbound from `TCPListener`, or outbound with `init(host:port:)` or `init(to:)` for a Bonjour service. |
-| `Networking/TCPListener.swift` | One `NWListener`: `start()` returns the bound port, accepted connections arrive on `connections`, `stop()`. Local-link peers only by default. |
-| `Networking/OrbynxService.swift` | The Bonjour service type and names (shared contract below). |
-| `Networking/SecureChannel.swift` | An authenticated, encrypted connection: the Noise handshake and session on a `TCPConnection`. `respond` (Mac) or `initiate`, then `send` and `receive` a `PeerMessage`. Also `SecureChannelError`. |
-| `Networking/PeerMessage.swift` | The messages inside a `SecureChannel` (shared contract below), and `DeviceDescription`. |
-| `Networking/NetworkError.swift` | Transport errors, plus mapping from `NWError`. |
 | `Validation/DeviceIdentifier.swift` | The rule for a remote device id: 1–128 ASCII characters from `[A-Za-z0-9-_.]`. Used by pairing and the trusted-device store. |
 | `UI/Theme.swift` | Light-only design tokens: the selected palette's accent and ink, shared neutrals and status colors, type, card style, and button styles. |
 | `UI/ThemePalette.swift` | The four palettes (Obsidian is the default, then Emerald, Sapphire and Copper) and `ThemeStore`, which saves the choice in user defaults under `orbynx.theme`. |
+| `UI/Notice.swift`, `UI/Entrance.swift` | `NoticeView`, for something the user should fix, and the `entrance` animation. |
 | `UI/QRCodeView.swift` | Draws a `QRCodeMatrix` with rounded modules. A test checks that the styled rendering still scans back to the payload. |
 | `UI/OrbitMark.swift` | The animated Orbynx logo mark. |
 
@@ -437,60 +537,6 @@ Theme invariants:
 - A view that previews a specific palette (the gallery, `OrbitMark(palette:)`) takes the `ThemePalette` as a parameter.
 - Neutrals and status colors (connected, warning, danger) are the same in every palette.
 - Palette ids are saved, so never rename one. An unknown saved id falls back to the default.
-
-Contract Android must match (TCP framing):
-
-```
-frame = length (2 bytes, unsigned big-endian) || payload (length bytes)
-1 <= length <= 65535; a zero length is invalid
-```
-
-- Golden vector: payload `"hello"` is `00 05 68 65 6c 6c 6f` (`MessageFrameTests.golden`).
-- The transport is plain TCP, with no TLS. Encryption and authentication come from the secure session on top of it.
-
-Contract Android must match (secure channel):
-
-- Protocol: `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-noise` on both platforms. The phone is the initiator and knows the Mac's long-term key in advance. Each Noise message is one TCP frame.
-- After the three handshake messages, each frame is one encrypted `PeerMessage`: type (1 byte) || JSON body.
-
-| Type | Message | Direction | Body |
-|---|---|---|---|
-| `01` | `pairRequest` | phone → Mac | `{"sid": "<lowercase uuid>", "device": <device>}` |
-| `02` | `pairDetails` | Mac → phone | `<device>` |
-| `03` | `pairConfirm` | phone → Mac | none |
-| `04` | `pairAccept` | Mac → phone | none |
-| `05` | `pairStored` | phone → Mac | none |
-| `06` | `pairReject` | either way | `{"reason": "declined" \| "expired" \| "refused"}` |
-| `10` | `hello` | both, once | `<device>` |
-| `11` | `ping` | Mac → phone | none |
-| `12` | `pong` | phone → Mac | none |
-| `13` | `notLinked` | either way | none |
-
-- `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
-- `01` to `06` are for pairing, `10` to `13` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
-- Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
-
-Secure channel invariants:
-- A finished handshake proves which key the peer holds. It does not make that key trusted: the caller checks `remotePublicKey`.
-- Any error closes the connection: a failed handshake, an altered or replayed message, an unexpected message, a timeout.
-- One task sends and one task receives at a time. Noise numbers its messages, so they must leave in the order they were encrypted.
-- `DeviceDescription` is untrusted. Decoding checks only its shape.
-
-Contract Android must match (discovery). The phone announces itself and the Mac searches, never the other way round:
-
-- Bonjour (mDNS) service type `_orbynx._tcp`, in the `local` domain, with no TXT record. It is also in `Info.plist`.
-- The instance name is the first 16 characters of the identity fingerprint. Vector: 32 zero bytes give `66687aadf862bd77` (`DeviceDiscoveryTests.namesFollowTheContract`).
-- Bonjour adds ` (2)` to a name that is taken. Compare only the first 16 characters; the rest must be empty or start with ` (`.
-- The advertised port must accept TCP connections. One that sends nothing is only a check: close it quietly.
-
-Networking invariants:
-- Everything received is untrusted. The header is checked before the payload is read, so a peer can never make us buffer more than 65535 bytes. A bad header closes the connection, because the stream cannot be resynchronised.
-- `receive(timeout:)` applies the deadline to the whole frame, so a peer cannot hold a connection open by trickling bytes. A timeout closes the connection.
-- Cancelling the task that waits in `start`, `send` or `receive` closes the connection. A closed connection or stopped listener is never reused: make a new one.
-- Only one task calls `receive` at a time. Each `send` is one write, so concurrent sends never interleave frames.
-- `TCPListener` uses `acceptLocalOnly` by default: peers outside the local link (through a router or VPN) are refused. Tests turn it off to use loopback.
-- The app needs `com.apple.security.network.server` (listening) and `com.apple.security.network.client` (outbound connections; tests connect over loopback) in `orbynx-mac.entitlements`, and `NSLocalNetworkUsageDescription` (`INFOPLIST_KEY_` in the project). Without the entitlements, sandboxed `NWListener`/`NWConnection` calls fail with `EPERM`.
-- Tests use `TCPListener(port: 0, localLinkOnly: false)` and `PairingListener(port: 0, localLinkOnly: false, ...)`.
 
 Mutex invariants:
 - The whole update runs under a single lock acquisition, and the body must not block.
@@ -505,7 +551,7 @@ Record confirmed technical decisions here (date, decision, rationale).
 - _`pk` changed on 2026-12-22, see below._ **2026-12-21: The pairing QR payload is a versioned `orbynx://pair?...` URI** (format in "Pairing" above). *Rationale:* a URI is plain text any QR scanner reads, a custom scheme lets the Android scanner reject unrelated codes (and could open the app from the system camera later), and Android parses it with standard URI tools. Base64url and strict percent-encoding keep each value to one canonical form. The payload only carries public data: the ephemeral public key, endpoint, session id and expiry. Changes ship on macOS and Android together, behind a new `v`.
 - _Since 2026-12-22 the Noise handshake proves this key, and no message carries it._ **2026-12-21: The pairing request carries Android's long-term identity key, and that key is pinned.** `remotePublicKey` in a pairing request is Android's 32-byte X25519 identity key. It is the input to the pairing key agreement and the key stored on approval. *Rationale:* pinning the key the device actually used in the handshake ties the stored trust to the pairing. X25519 is also the Noise static key type, so the same key can authenticate later Noise sessions. Android must send its identity key here, not a per-session key.
 - **2026-12-21: Trusted devices are stored with SwiftData, local only.** One `TrustedDevice` model behind `TrustedDeviceStore`; no CloudKit. *Rationale:* SwiftData is Apple's built-in persistence for SwiftUI apps and needs no dependency. The store only holds public data (no private keys), so an app-container file is acceptable under §11. Trust must not leave the device or depend on a cloud service (§7). This is a macOS storage choice and is not part of the cross-platform contract; Android picks its own storage.
-- **2026-12-21: The device-to-device transport is TCP over Apple's Network framework, with 2-byte big-endian length-prefixed frames.** The Mac listens with `NWListener` and talks over `NWConnection`. Android connects with a plain TCP socket. Frame format in "Shared" above. *Rationale:* TCP over the local network needs no cloud service (§7), and Android's standard socket API reads and writes it directly. Network framework is Apple's supported networking API, and needs no dependency. A 2-byte length is the framing the Noise specification suggests for stream transports and matches Noise's 65535-byte message limit, so Noise messages can travel in these frames unchanged. Framing is part of the cross-platform contract: changes ship on macOS and Android together.
+- **2026-12-21: The device-to-device transport is TCP over Apple's Network framework, with 2-byte big-endian length-prefixed frames.** The Mac listens with `NWListener` and talks over `NWConnection`. Android connects with a plain TCP socket. Frame format in "Communication" above. *Rationale:* TCP over the local network needs no cloud service (§7), and Android's standard socket API reads and writes it directly. Network framework is Apple's supported networking API, and needs no dependency. A 2-byte length is the framing the Noise specification suggests for stream transports and matches Noise's 65535-byte message limit, so Noise messages can travel in these frames unchanged. Framing is part of the cross-platform contract: changes ship on macOS and Android together.
 - **2026-12-22: Secure sessions use `Noise_XK_25519_ChaChaPoly_BLAKE2s` from `orbynx-noise`.** `orbynx-noise` is our Rust library on `snow`, exported to Swift and Kotlin with UniFFI. The app links its local Swift package, `../orbynx-noise/packages/apple`. *Rationale:* both apps run the same handshake code. In XK the phone knows the Mac's key before it connects, so it cannot be tricked into pairing with another computer.
 - **2026-12-22: Messages inside the secure channel are 1 type byte followed by JSON.** *Rationale:* fields can be added without breaking older versions, and both platforms have a maintained JSON library.
 - **2026-12-22: The QR code carries the Mac's long-term key, as payload version 2.** *Rationale:* Noise XK needs the Mac's key before connecting, and it proves which Mac the phone reached. Android reads version 2 since 2026-12-23.
@@ -514,4 +560,6 @@ Record confirmed technical decisions here (date, decision, rationale).
 - _The connection check was replaced by the session, see below._ **2026-12-23: The Mac finds phones with Bonjour, and a phone counts as nearby only while it also accepts a connection.** *Rationale:* Bonjour is built into both platforms and needs no server. Services whose owner had vanished stayed listed in a test on this Mac, so being listed is not enough. The user decided that phones do not look for Macs, so the Mac does not announce itself.
 - **2026-12-23: The Mac connects to a linked phone by itself and keeps one encrypted session open.** The phone answers and never connects. A device that is removed on one side stays listed on the other until its own user removes it. *Rationale:* the user already linked the phone, so a Connect button would only add a step, and nothing disappears without the user knowing why. All five decisions are in `docs/reconnect-plan.md`.
 - **2026-12-23: The Bonjour name is the first 16 characters of the identity fingerprint.** *Rationale:* a linked device is recognized without connecting to strangers. Known limit: people on the same network can recognize the device again later.
+- **2026-12-23: Phones publish, and Macs subscribe by topic.** *Rationale:* a phone never sends something that the Mac doesn't know, so the phone app can be updated first. The other way round fails: a phone app older than `subscribe` closes the session, so update the phone first.
+- **2026-12-23: Screen time is the phone's data.** The phone's user allows it in the Android settings, and the Mac keeps it in memory only. *Rationale:* which apps someone uses is private.
 - **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.

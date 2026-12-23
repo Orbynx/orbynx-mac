@@ -6,7 +6,7 @@ Orbynx securely links a user's own devices and lets them talk directly over the 
 
 ## 1. Current state and next task
 
-**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While the app is open, the phone announces itself and answers its linked Macs. See §8 for what is tested and what is not.
+**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While the app is open, the phone announces itself, answers its linked Macs, and publishes its battery and screen time to them. See §8 for what is tested and what is not.
 
 **Mac, already built:** its side of the same. It connects to a linked phone by itself and keeps an encrypted session open.
 
@@ -116,12 +116,13 @@ How the Mac behaves today:
 
 The Noise session replaces the HKDF pairing secret of earlier versions. The protocol (`Noise_XK_25519_ChaChaPoly_BLAKE2s`), the message types and their order are in `../orbynx-mac/AGENTS.md`, under "Contract Android must match (secure channel)" and "Exchange invariants". Here, `SecureChannel`, `PeerMessage` and `PairingService` implement them. Keep the vectors in `PeerMessageTest` equal to the Mac's `PeerMessageTests`.
 
-Types `01` to `06` are for pairing, `10` to `13` for a session with a linked Mac. Each group is refused in the other place.
+Types `01` to `06` are for pairing, `10` to `16` for a session with a linked Mac. Each group is refused in the other place.
 
 A session with a linked Mac (`MacSessions`):
 - The Mac connects to the announced port (§4.6) as the Noise initiator, with the phone's pinned key. The phone is the responder.
 - The Mac sends `hello`. The phone answers `hello`, or `notLinked` if the proven key is not stored, and then closes. The `hello` id must be the one stored with that key.
 - The Mac sends `ping` every 10 seconds and the phone answers `pong`. Each side ends the session after 25 seconds without a message.
+- The Mac sends `subscribe` with topics. The phone sends the current `battery` or `screenTime` at once and again whenever it changes. It publishes nothing before that, and ignores unknown topics.
 - `notLinked` may also come later, when a user removes the other device. The receiver keeps its entry until its own user removes it.
 
 ### 4.5 What the phone reports about itself
@@ -163,19 +164,23 @@ They travel as JSON in the `<device>` object of §4.4.
 Permissions and backup:
 - `CAMERA` and, on API 37 and later, `ACCESS_LOCAL_NETWORK` are requested when the scanner opens. Android 17 blocks local network access without the second one ([official guide](https://developer.android.com/privacy-and-security/local-network-permission)). Do not request it on older versions.
 - The announcement needs the same local network permission. It does not ask for it: without it, it tries again every 10 seconds.
+- `PACKAGE_USAGE_STATS` is for the screen time. The user turns it on in the system settings (Usage access), which `MacScreen` opens. `<queries>` in the manifest lets the app read the names of apps with an icon.
 - Backup and device transfer are off for everything, so a restored phone cannot copy another's identity.
 
 ## 6. Code layout and conventions
 
-One folder for each area, with no nesting below it:
+One folder for each area. Only `devices/` has folders below it, one for each responsibility. Its screens and what those folders share stay in `devices/` itself:
 
 ```
 app/src/main/java/com/orbynx/orbynx_android/
   app/            OrbynxApplication (creates the services), MainActivity, MainViewModel, splash, themes screen
   security/       DeviceIdentity, DeviceIdentityManager, KeystoreStorage
   pairing/        PairingPayload, PairingSessionValidator, PairingService, ScanScreen, CameraScanner
-  devices/        TrustedMac, ThisPhone, PhoneAnnouncer, MacSessions, DeviceDatabase, DeviceStorageError, DeviceStorageManager, DevicesScreen, MacScreen
-  communication/  SecureChannel, PeerMessage
+  devices/        DevicesScreen, MacScreen, ThisPhone
+    monitoring/   PhoneBattery, PhoneScreenTime, ScreenTimeCalculator
+    session/      MacSessions, PhoneAnnouncer
+    storage/      TrustedMac, DeviceDatabase, DeviceStorageError, DeviceStorageManager
+  communication/  SecureChannel, PeerMessage, PhoneReports
   shared/         TCPConnection, MessageFrame, NetworkError, LocalNetwork, theme, common UI
 app/src/test/          unit tests, same folders
 app/src/androidTest/   tests that need a device (Keystore, X25519, Room, Noise, mDNS)
@@ -266,6 +271,10 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - A session is registered before the Mac's details are saved, so a Mac that is being removed never keeps one.
   - Read `hello` before answering `notLinked`: closing with unread data can destroy the answer on its way.
   - One session for each Mac: a new one replaces the old one. At most four visitors that have not proven a linked key are heard at once.
+  - `publishers` are the flows a Mac can subscribe to, by topic. A new subscription stops the old flows but never a message on its way: cancelling `send` closes the channel. A flow must not fail, because that would end the session.
+- `batteryStatus()` (`PhoneBattery`): a flow from the system's battery broadcast. It repeats only when the level, state or source changes.
+- `PhoneScreenTime`: the last 7 days from the system's usage events, every 5 minutes, and within 2 seconds after the user allowed it. It leaves out the home screen. Never log it.
+- `ScreenTimeCalculator`: adds up the events by day, hour and app, without Android classes. A killed app sends only `ACTIVITY_STOPPED`, never `ACTIVITY_PAUSED`, so both end it. A stop within 10 seconds after a pause is ignored if the screen was shown again, because it belongs to the old window.
 - `MacScreen`: the page of one linked Mac, opened by tapping its card (`Route.Mac`). It shows what is stored about the Mac. It and the Mac's card show Connected while `MacSessions.connected` has the Mac, otherwise Linked. Features for one Mac go here.
 - `ThisPhone`: what Macs are told about this phone. The id is random and kept in preferences.
 - `KeystoreStorage`: secrets in `noBackupFilesDir`, encrypted with a Keystore AES key. It never overwrites a secret.
@@ -279,13 +288,15 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **Sessions, checked on 2026-12-23:** the Mac's code linked with the app on the emulator, then reconnected to it: the new name was stored, pings were answered, another key got `notLinked`, a wrong id and a wrong phone key were refused, and removing the Mac on the phone ended the session with `notLinked`. The port was forwarded by adb, so mDNS was not part of it.
 **Reconnecting, checked on 2026-12-23 with the emulator:** the Mac's own connecting code found the app with Bonjour, connected by itself and stayed connected for 35 seconds. Leaving the app ended the session and opening it connected again. Removing on either side told the other. The phone showed Connected and Linked at the right times. A relay on the Mac carried the connection, because the emulator is not on the local network.
 **Real phone, checked on 2026-12-23** (CPH2603, Android 15, with the Mac on its hotspot, a debug build and the running Mac app): the Mac connected by itself and the phone showed Connected. Leaving the app or killing it ended the session, and opening it connected again within 5 seconds. Switching away for 1 to 3 seconds kept the session. When the screen turns off, the phone goes offline, as decided.
-**Not tested yet:** removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
+**Battery and screen time, checked on 2026-12-23 on the emulator** (Android 17): the Mac's code paired with the app, got the battery, saw it change from charging to 37% on battery, was told that screen time is not allowed, and got it by itself once it was. System UI's total equalled the system's own. The totals of an emulator are too high after the computer slept: it freezes with the app on screen.
+**Confirmed by the user on 2026-12-23:** the battery and screen time of a real phone (CPH2603, Android 15) look right on the Mac's dashboard. Both apps were installed with `../orbynx-mac/scripts/install.sh` over wireless debugging, and the phone was still linked.
+**Not tested yet:** battery and screen time in a release build, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
 
 **Decisions**
 - **2026-12-23: The phone announces itself and never looks for Macs**, with Android's own `NsdManager`. *Reason:* the user wants the phone to be reached from the Mac. No new dependency is needed.
 - **2026-12-22: JCA for cryptography, not Tink.** Tink marks its `X25519` class as alpha and not for production. JCA has X25519 from API 33, so `minSdk` is 33.
 - **2026-12-22: The identity key is encrypted by a Keystore key, not created inside Keystore.** Noise libraries usually need the raw private key. The file holds the 32-byte public key followed by the 32-byte private key.
-- **2026-12-22: Room for saved Macs.** Every schema change needs a migration and a device test that opens a file of the old version. Commit the files in `app/schemas`.
+- **2026-12-22: Room for saved Macs.** Every schema change needs a migration and a device test that opens a file of the old version. Commit the files in `app/schemas`. Their folder is named after the full class name of `DeviceDatabase`, so rename it if the class moves.
 - **2026-12-23: Trusted Macs have their own table** (database version 2). *Reason:* every row in it was approved, so an untrusted address can never be taken for a trusted Mac.
 - **2026-12-23: The Macs saved by the old connection test are deleted** (version 3), as the user decided. They have no key, so they could never become trusted.
 - **2026-12-23: R8 shrinks the whole app**, not only some packages (`packageScope`, from the project template). *Reason:* limited to `androidx`, `kotlin` and `kotlinx`, it separated two Kotlin classes and the release build crashed on start.

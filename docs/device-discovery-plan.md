@@ -41,9 +41,9 @@ Tested with real Bonjour and a simulated phone on this Mac, checking every 3 sec
 
 | File | Change |
 |---|---|
-| `Shared/Networking/OrbynxService.swift` | New. The service type and names of §3. |
-| `Features/Devices/DeviceDiscovery.swift` | New. Finds linked devices and checks that they answer. The only source of a device's status. |
-| `Shared/Networking/TCPConnection.swift` | Can connect to a Bonjour service. |
+| `Communication/Transport/OrbynxService.swift` | New. The service type and names of §3. |
+| `Features/Devices/Session/DeviceDiscovery.swift` | New. Finds linked devices and checks that they answer. The only source of a device's status. |
+| `Communication/Transport/TCPConnection.swift` | Can connect to a Bonjour service. |
 | `Features/Devices/LinkedDevice.swift` | The status can be filled in. New `lastSeenAt`. |
 | `Features/Devices/DevicesView.swift` | Shows the live status, how many devices are nearby, and what to do if macOS blocks the local network. |
 | `App/RootView.swift` | Runs discovery while the window is open. |

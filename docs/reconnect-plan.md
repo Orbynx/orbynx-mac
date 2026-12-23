@@ -104,10 +104,10 @@ What changed from the first draft:
 
 | File | Change |
 |---|---|
-| `Features/Devices/DeviceSession.swift` | New. One open session. |
-| `Features/Devices/DeviceConnections.swift` | New. Keeps a session open with each phone. The only source of a device's status. |
-| `Features/Devices/DeviceDiscovery.swift` | Only finds phones. The check every 20 seconds is gone: the session replaces it. |
-| `Features/Devices/TrustedDeviceStore.swift` | `publicKey(of:)`, and `recordConnection` also updates the name, model and system. |
+| `Features/Devices/Session/DeviceSession.swift` | New. One open session. |
+| `Features/Devices/Session/DeviceConnections.swift` | New. Keeps a session open with each phone. The only source of a device's status. |
+| `Features/Devices/Session/DeviceDiscovery.swift` | Only finds phones. The check every 20 seconds is gone: the session replaces it. |
+| `Features/Devices/Storage/TrustedDeviceStore.swift` | `publicKey(of:)`, and `recordConnection` also updates the name, model and system. |
 | `App/RootView.swift` | Creates `DeviceConnections`, and runs it while the window is open. |
 
 If a phone can't be reached, the Mac tries again every 20 seconds, and at once when Bonjour reports a change. After a session that worked, it tries again after 1 second.
