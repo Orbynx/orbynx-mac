@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Colors, gradients and type used across the app. The app is light-only:
-/// a white canvas with neutral grays, plus the accent and ink of the
-/// palette the user picked (`ThemeStore`).
+/// Colors, gradients and type used across the app. All colors are those of the
+/// palette the user picked (`ThemeStore`), which can be light or dark.
 enum Theme {
     // MARK: Palette (changes with the selected theme)
 
@@ -20,26 +19,50 @@ enum Theme {
         LinearGradient(colors: [palette.wash, palette.wash.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// The dashboard's hero. It starts with the darker color, so white text on
-    /// the left is easy to read in every palette.
+    /// The dashboard's hero. White text on it is easy to read in every
+    /// palette: the accent of a dark one is bright, so it only tints the hero.
     static var hero: AnyShapeStyle {
-        AnyShapeStyle(LinearGradient(
-            colors: [palette.secondary.mix(with: .black, by: 0.12), palette.primary.mix(with: .black, by: 0.12)],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-        ))
+        let colors = isDark
+            ? [palette.wash.mix(with: palette.primary, by: 0.16), surface]
+            : [palette.secondary.mix(with: .black, by: 0.12), palette.primary.mix(with: .black, by: 0.12)]
+        return AnyShapeStyle(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
-    // MARK: Neutrals and status (the same in every theme)
+    // MARK: Tones
 
-    static let canvas = Color.white
-    static let secondaryInk = Color(red: 0.42, green: 0.44, blue: 0.50)
-    static let tertiaryInk = Color(red: 0.62, green: 0.63, blue: 0.68)
-    static let hairline = Color(red: 0.915, green: 0.92, blue: 0.935)
-    static let subtleSurface = Color(red: 0.974, green: 0.976, blue: 0.982)
+    static var isDark: Bool { palette.isDark }
+    static var canvas: Color { palette.tones.canvas }
+    static var surface: Color { palette.tones.surface }
+    static var subtleSurface: Color { palette.tones.subtleSurface }
+    static var hairline: Color { palette.tones.hairline }
+    static var secondaryInk: Color { palette.tones.secondaryInk }
+    static var tertiaryInk: Color { palette.tones.tertiaryInk }
+    static var onAccent: Color { palette.tones.onAccent }
 
-    static let success = Color(red: 0.06, green: 0.62, blue: 0.42)
-    static let warning = Color(red: 0.88, green: 0.50, blue: 0.05)
-    static let danger = Color(red: 0.86, green: 0.24, blue: 0.28)
+    static var success: Color { palette.tones.success }
+    static var warning: Color { palette.tones.warning }
+    static var danger: Color { palette.tones.danger }
+
+    /// Dark in every palette: for what is on white, such as the QR code.
+    static var inkOnWhite: Color { isDark ? palette.tones.onAccent : palette.ink }
+
+    // MARK: Light and shadow
+
+    /// A soft shadow, by its strength on white. On dark surfaces it has to be
+    /// much stronger to show at all.
+    static func shadow(_ opacity: Double) -> Color {
+        isDark ? .black.opacity(min(0.6, opacity * 5)) : ink.opacity(opacity)
+    }
+
+    /// A raised surface. In dark palettes, light falls on it from above.
+    static var raised: LinearGradient {
+        LinearGradient(colors: [isDark ? surface.mix(with: .white, by: 0.045) : surface, surface], startPoint: .top, endPoint: .bottom)
+    }
+
+    /// The border of a raised surface.
+    static var edge: LinearGradient {
+        LinearGradient(colors: [isDark ? hairline.mix(with: .white, by: 0.14) : hairline, hairline], startPoint: .top, endPoint: .bottom)
+    }
 
     // MARK: Type
 
@@ -54,17 +77,18 @@ enum Theme {
 }
 
 extension View {
-    /// The standard white card: rounded, hairline border, layered soft shadow.
+    /// The standard card: rounded, hairline border, layered soft shadow. In
+    /// dark palettes, an elevated one glows.
     func cardStyle(cornerRadius: CGFloat = 18, elevated: Bool = false) -> some View {
         background(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Theme.canvas)
-                .shadow(color: Theme.ink.opacity(elevated ? 0.07 : 0.035), radius: elevated ? 24 : 10, y: elevated ? 12 : 4)
-                .shadow(color: Theme.ink.opacity(0.03), radius: 1, y: 1)
+                .fill(Theme.raised)
+                .shadow(color: Theme.isDark && elevated ? Theme.primary.opacity(0.22) : Theme.shadow(elevated ? 0.07 : 0.035), radius: elevated ? 24 : 10, y: elevated ? 12 : 4)
+                .shadow(color: Theme.shadow(0.03), radius: 1, y: 1)
         )
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Theme.hairline, lineWidth: 1)
+                .strokeBorder(Theme.edge, lineWidth: 1)
         )
     }
 }
@@ -83,7 +107,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onAccent)
                 .padding(.horizontal, 18)
                 .frame(height: 38)
                 .background(
@@ -93,7 +117,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                             Capsule(style: .continuous)
                                 .fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center))
                         )
-                        .shadow(color: Theme.primary.opacity(hovering ? 0.38 : 0.26), radius: hovering ? 16 : 10, y: hovering ? 8 : 5)
+                        .shadow(color: Theme.primary.opacity(hovering ? (Theme.isDark ? 0.5 : 0.38) : 0.26), radius: hovering ? 16 : 10, y: Theme.isDark ? 2 : hovering ? 8 : 5)
                 )
                 .opacity(isEnabled ? 1 : 0.5)
                 .scaleEffect(configuration.isPressed ? 0.97 : (hovering ? 1.015 : 1))
@@ -127,7 +151,7 @@ struct SecondaryButtonStyle: ButtonStyle {
                 .frame(height: height)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(hovering ? Theme.subtleSurface : Theme.canvas)
+                        .fill(hovering ? Theme.subtleSurface : Theme.surface)
                 )
                 .overlay(Capsule(style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)

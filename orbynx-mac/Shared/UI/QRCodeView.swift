@@ -7,7 +7,8 @@ import SwiftUI
 /// matrix is encoded at quartile error correction.
 struct QRCodeView: View {
     let matrix: QRCodeMatrix
-    var color: Color = Theme.ink
+    /// Dark on white in every theme: many scanners can't read a light code.
+    var color: Color = Theme.inkOnWhite
     /// Empty modules drawn around the symbol. The spec asks for 4; a white
     /// card around the view adds to this.
     var quietZone: Int = 2

@@ -53,10 +53,12 @@ struct QRCodeMatrixTests {
         }
     }
 
-    /// The styled rendering must still scan and give back the exact payload.
-    @Test func styledRenderingScansBackToPayload() throws {
+    /// The styled rendering must still scan and give back the exact payload,
+    /// with the darkest and the lightest color that a theme uses for it.
+    @Test(arguments: [ThemePalette.obsidian.ink, ThemePalette.midnight.tones.onAccent])
+    func styledRenderingScansBackToPayload(color: Color) throws {
         let matrix = try QRCodeMatrix(content: Self.content)
-        let renderer = ImageRenderer(content: QRCodeView(matrix: matrix).frame(width: 320, height: 320))
+        let renderer = ImageRenderer(content: QRCodeView(matrix: matrix, color: color).frame(width: 320, height: 320))
         renderer.scale = 2
         let image = try #require(renderer.cgImage)
 
