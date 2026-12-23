@@ -7,6 +7,12 @@ final class DeviceSession {
         case notLinked
     }
 
+    /// Something the phone published because this Mac subscribed to it. Validated.
+    enum Report: Equatable {
+        case battery(BatteryStatus)
+        case screenTime(ScreenTime)
+    }
+
     /// What the phone says about itself now. Validated.
     let phone: DeviceDetails
 
@@ -52,8 +58,11 @@ final class DeviceSession {
     /// - Parameters:
     ///   - pingInterval: shared contract, like `silence`.
     ///   - silence: how long the phone may say nothing.
+    ///   - onReport: called with everything the phone publishes.
     /// - Throws: why it ended. `Failure.notLinked` if the phone removed this Mac.
-    func run(pingInterval: Duration = .seconds(10), silence: Duration = .seconds(25)) async throws {
+    func run(
+        pingInterval: Duration = .seconds(10), silence: Duration = .seconds(25), onReport: @escaping (Report) -> Void = { _ in }
+    ) async throws {
         defer { channel.close() }
         try await withThrowingTaskGroup(of: Void.self) { group in
             defer { group.cancelAll() }
@@ -73,6 +82,8 @@ final class DeviceSession {
                 while true {
                     switch try await channel.receive(timeout: silence) {
                     case .pong: break
+                    case .battery(let status) where status.isValid: onReport(.battery(status))
+                    case .screenTime(let screenTime) where screenTime.isValid: onReport(.screenTime(screenTime))
                     case .notLinked: throw Failure.notLinked
                     default: throw SecureChannelError.unexpectedMessage
                     }
@@ -80,6 +91,12 @@ final class DeviceSession {
             }
             try await group.next()
         }
+    }
+
+    /// Asks the phone for the current value of `topics`, and for every change.
+    /// It replaces the last subscription. Calling it again refreshes them.
+    func subscribe(to topics: [ReportTopic] = ReportTopic.allCases) {
+        queue.yield(.subscribe(topics.map(\.rawValue)))
     }
 
     /// Tells the phone that it is not linked any more, then ends the session.

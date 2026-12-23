@@ -46,6 +46,10 @@ nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
     var status: Status = .offline
     /// When the device was last known to be there. Linking counts.
     var lastSeenAt: Date?
+    /// The last battery status since Orbynx opened. Old unless `status` is `connected`.
+    var battery: BatteryStatus?
+    /// The last screen time since Orbynx opened. Old unless `status` is `connected`.
+    var screenTime: ScreenTime?
 
     /// When the device was last known to be there, for display.
     var lastSeenText: String {

@@ -129,15 +129,15 @@ final class DeviceConnectionsTests {
         for _ in 0..<10 {
             bonjour.listed["phone-1"] = [phone.endpoint, .hostPort(host: "localhost", port: port)]
             try await eventually("connected") { status() == .connected && phone.session != nil }
-            let greetings = phone.received.count
+            let greetings = phone.greetings
             try await Task.sleep(for: .milliseconds(30))
             #expect(status() == .connected)
-            #expect(phone.received.count == greetings, "one greeting")
+            #expect(phone.greetings == greetings, "one greeting")
             bonjour.listed = [:]
             phone.session?.close()
             try await eventually("offline") { status() == .offline }
         }
-        #expect(phone.received.count == 10)
+        #expect(phone.greetings == 10)
     }
 
     @Test func eachPhoneHasItsOwnSession() async throws {
@@ -204,6 +204,44 @@ final class DeviceConnectionsTests {
         try await eventually("connected again") { status() == .connected }
         again.cancel()
         await again.value
+    }
+
+    // MARK: - Reports
+
+    private var device: LinkedDevice? { connections.devices.first }
+
+    @Test func showsWhatThePhonePublishes() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.reports = [.battery(.init(level: 82, state: .charging, source: .usb)), .screenTime(.init(access: true, days: [PeerMessageTests.day]))]
+        try phone.link(in: store)
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        try await eventually("reported") { device?.battery?.level == 82 && device?.screenTime?.days.count == 1 }
+
+        try await phone.session?.send(.battery(.init(level: 83, state: .charging, source: .usb)))
+        try await eventually("a change arrives by itself") { device?.battery?.level == 83 }
+
+        connections.refresh("phone-1")
+        try await eventually("refreshed") { phone.subscriptions == 2 && device?.battery?.level == 82 }
+
+        bonjour.listed = [:]
+        phone.session?.close()
+        try await eventually("offline") { status() == .offline }
+        #expect(device?.battery?.level == 82, "the last value stays")
+        connections.refresh("phone-1") // Does nothing.
+    }
+
+    @Test func removingAPhoneForgetsItsReports() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.reports = [.battery(.init(level: 82, state: .discharging))]
+        try phone.link(in: store)
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        try await eventually("reported") { device?.battery != nil }
+        try connections.unlink("phone-1")
+        bonjour.listed = [:]
+        try phone.link(in: store)
+        #expect(device != nil && device?.battery == nil)
     }
 
     // MARK: - Removing

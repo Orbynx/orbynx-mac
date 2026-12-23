@@ -74,6 +74,34 @@ struct DeviceSessionTests {
         }
     }
 
+    @Test func reportsArriveInOrder() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let battery = BatteryStatus(level: 82, state: .charging, source: .usb)
+        let screenTime = ScreenTime(access: true, days: [PeerMessageTests.day])
+        phone.reports = [.battery(battery), .screenTime(screenTime)]
+        let session = try await open(phone)
+        var reports: [DeviceSession.Report] = []
+        let run = Task { try await session.run { reports.append($0) } }
+        defer { run.cancel() }
+        session.subscribe()
+        try await eventually("both reports") { reports.count == 2 }
+        session.subscribe()
+        try await eventually("asking again refreshes") { reports.count == 4 }
+        #expect(reports == [.battery(battery), .screenTime(screenTime), .battery(battery), .screenTime(screenTime)])
+    }
+
+    @Test func reportsOutsideTheContractEndIt() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        for report in [PeerMessage.battery(.init(level: 101, state: .full)), .screenTime(.init(access: true, days: [PeerMessageTests.day, PeerMessageTests.day]))] {
+            phone.reports = [report]
+            let session = try await open(phone)
+            session.subscribe()
+            await #expect(throws: SecureChannelError.unexpectedMessage) { try await session.run() }
+        }
+    }
+
     /// Many times: hanging up too early loses the message only sometimes.
     @Test func unlinkingAlwaysReachesThePhone() async throws {
         let phone = try await FakePhone()

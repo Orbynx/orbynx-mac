@@ -19,6 +19,8 @@ final class FakePhone {
     /// It holds each Mac's `hello` back until this is false.
     var isSlow = false
     var answersPings = true
+    /// What it answers to a subscription.
+    var reports: [PeerMessage] = []
 
     private(set) var handshakes = 0
     /// Every message after the handshake, from all channels.
@@ -41,6 +43,8 @@ final class FakePhone {
 
     var details: DeviceDescription { .init(id: id, name: name, model: "Google Pixel 9", os: "Android 17", kind: "phone") }
     var pings: Int { received.count { $0 == .ping } }
+    var greetings: Int { received.count { if case .hello = $0 { true } else { false } } }
+    var subscriptions: Int { received.count { $0 == .subscribe(["battery", "screenTime"]) } }
 
     /// Links it with a Mac.
     @discardableResult
@@ -74,6 +78,7 @@ final class FakePhone {
             received.append(message)
             if message == .notLinked { return }
             if message == .ping, answersPings { try await channel.send(.pong) }
+            if case .subscribe = message { for report in reports { try await channel.send(report) } }
         }
     }
 }

@@ -17,6 +17,8 @@ final class DeviceConnections {
     private var connecting: Set<String> = []
     /// Phones that said that they removed this Mac.
     private var removedThisMac: Set<String> = []
+    /// The last reports of each phone. Kept after it leaves, but never saved.
+    private var reports: [String: Reports] = [:]
 
     /// The task that connects to each phone and holds its session, by device
     /// id. It is cancelled before another one starts, and never during a session.
@@ -27,6 +29,11 @@ final class DeviceConnections {
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let endpoints: (LinkedDevice) -> Set<NWEndpoint>
     @ObservationIgnored private let connect: (_ publicKey: Data, NWEndpoint) async throws -> SecureChannel
+
+    private struct Reports {
+        var battery: BatteryStatus?
+        var screenTime: ScreenTime?
+    }
 
     private struct Attempt {
         let endpoints: Set<NWEndpoint>
@@ -62,6 +69,8 @@ final class DeviceConnections {
             } else if removedThisMac.contains(device.id) {
                 device.status = .removed
             }
+            device.battery = reports[device.id]?.battery
+            device.screenTime = reports[device.id]?.screenTime
             return device
         }
     }
@@ -88,8 +97,14 @@ final class DeviceConnections {
     func unlink(_ id: String) throws(TrustedDeviceStoreError) {
         try store.revoke(deviceId: id)
         removedThisMac.remove(id)
+        reports[id] = nil
         // A running attempt notices by itself, also in the middle of connecting.
         sessions[id]?.unlink()
+    }
+
+    /// Asks a connected device for its current battery and screen time.
+    func refresh(_ id: String) {
+        sessions[id]?.subscribe()
     }
 
     // MARK: - Private
@@ -185,6 +200,7 @@ final class DeviceConnections {
             removedThisMac.remove(id)
             // The session works without this. Saving fails only if the disk does, and pairing reports that.
             try? store.recordConnection(deviceId: id, details: session.phone)
+            session.subscribe()
         }
         defer {
             if sessions[id] === session {
@@ -193,6 +209,13 @@ final class DeviceConnections {
                 try? store.recordConnection(deviceId: id)
             }
         }
-        try await session.run()
+        try await session.run { [weak self] report in
+            // Not if it was removed, or replaced by a new session, meanwhile.
+            guard let self, sessions[id] === session, store.devices.contains(where: { $0.id == id }) else { return }
+            switch report {
+            case .battery(let status): reports[id, default: Reports()].battery = status
+            case .screenTime(let screenTime): reports[id, default: Reports()].screenTime = screenTime
+            }
+        }
     }
 }
