@@ -25,22 +25,46 @@ struct ThemeGalleryView: View {
                     .keyboardShortcut(.defaultAction)
             }
 
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 26) {
+                        group("Dark", palettes: ThemePalette.all.filter(\.isDark))
+                        group("Light", palettes: ThemePalette.all.filter { !$0.isDark })
+                    }
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 28)
+                    .padding(.top, 4)
+                }
+                .scrollIndicators(.never)
+                // The current one may be further down.
+                .onAppear { scroll.scrollTo(store.palette.id, anchor: .center) }
+            }
+            .padding(.horizontal, -28) // Room for the shadows.
+        }
+        .padding([.top, .horizontal], 28)
+        .frame(width: 660, height: 600)
+        .background(Backdrop())
+        .preferredColorScheme(Theme.isDark ? .dark : .light)
+    }
+
+    private func group(_ title: String, palettes: [ThemePalette]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(Theme.title)
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(ThemePalette.all) { palette in
+                ForEach(palettes) { palette in
                     ThemeCard(palette: palette, selected: palette == store.palette) {
                         withAnimation(.easeInOut(duration: 0.45)) { store.select(palette) }
                     }
                 }
             }
         }
-        .padding(28)
-        .frame(width: 660)
-        .background(Theme.canvas)
-        .preferredColorScheme(.light)
     }
 }
 
-/// A miniature of the app drawn in one palette.
+/// A miniature of the app drawn in one palette, whatever the current one is.
 private struct ThemeCard: View {
     let palette: ThemePalette
     let selected: Bool
@@ -48,18 +72,32 @@ private struct ThemeCard: View {
 
     @State private var hovering = false
 
+    private var tones: ThemeTones { palette.tones }
+    private var stands: Bool { selected || hovering }
+
     var body: some View {
         Button(action: onSelect) {
             VStack(alignment: .leading, spacing: 0) {
                 preview
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(palette.name)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(palette.ink)
+                        HStack(spacing: 7) {
+                            Text(palette.name)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(palette.ink)
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 8, weight: .heavy))
+                                    .foregroundStyle(tones.onAccent)
+                                    .frame(width: 17, height: 17)
+                                    .background(Circle().fill(palette.gradient))
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                        .frame(height: 18)
                         Text(palette.summary)
                             .font(.system(size: 11.5))
-                            .foregroundStyle(Theme.secondaryInk)
+                            .foregroundStyle(tones.secondaryInk)
                     }
                     Spacer()
                     HStack(spacing: -4) {
@@ -67,7 +105,7 @@ private struct ThemeCard: View {
                             Circle()
                                 .fill(color)
                                 .frame(width: 16, height: 16)
-                                .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                                .overlay(Circle().strokeBorder(tones.surface, lineWidth: 1.5))
                         }
                     }
                 }
@@ -75,24 +113,13 @@ private struct ThemeCard: View {
             }
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Theme.canvas)
-                    .shadow(color: palette.primary.opacity(selected || hovering ? 0.14 : 0.04), radius: selected || hovering ? 18 : 6, y: selected || hovering ? 8 : 2)
+                    .fill(tones.surface)
+                    .shadow(color: palette.primary.opacity(stands ? (tones.isDark ? 0.3 : 0.14) : 0.04), radius: stands ? 18 : 6, y: stands ? (tones.isDark ? 0 : 8) : 2)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(selected ? palette.primary : Theme.hairline, lineWidth: selected ? 2 : 1)
+                    .strokeBorder(selected ? palette.primary : tones.hairline, lineWidth: selected ? 2 : 1)
             )
-            .overlay(alignment: .topTrailing) {
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(palette.gradient))
-                        .padding(10)
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
             .scaleEffect(hovering && !selected ? 1.01 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
@@ -122,17 +149,17 @@ private struct ThemeCard: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(palette.ink)
                     Spacer(minLength: 0)
-                    Circle().fill(Theme.success).frame(width: 6, height: 6)
+                    Circle().fill(tones.success).frame(width: 6, height: 6)
                 }
                 .padding(7)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.canvas))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.hairline))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tones.surface))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(tones.hairline))
 
                 HStack(spacing: 4) {
                     Image(systemName: "plus").font(.system(size: 8.5, weight: .bold))
                     Text("Link New Device").font(.system(size: 10, weight: .semibold))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(tones.onAccent)
                 .padding(.horizontal, 10)
                 .frame(height: 22)
                 .background(Capsule().fill(palette.gradient))
@@ -142,8 +169,14 @@ private struct ThemeCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            UnevenRoundedRectangle(topLeadingRadius: 17, topTrailingRadius: 17, style: .continuous)
-                .fill(LinearGradient(colors: [palette.wash.opacity(0.9), palette.wash.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            Group {
+                if palette.isDark {
+                    Backdrop(palette: palette)
+                } else {
+                    LinearGradient(colors: [palette.wash.opacity(0.9), palette.wash.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+            }
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 17, topTrailingRadius: 17, style: .continuous))
         )
         .padding([.top, .horizontal], 1)
     }
