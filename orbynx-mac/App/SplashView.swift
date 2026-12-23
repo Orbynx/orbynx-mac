@@ -15,12 +15,12 @@ struct SplashView: View {
 
     var body: some View {
         ZStack {
-            Theme.canvas
+            Backdrop()
 
             // Soft colored aura behind the mark.
             Circle()
                 .fill(RadialGradient(
-                    colors: [Theme.primary.opacity(0.10), Theme.secondary.opacity(0.04), .clear],
+                    colors: [Theme.primary.opacity(Theme.isDark ? 0.2 : 0.10), Theme.secondary.opacity(Theme.isDark ? 0.08 : 0.04), .clear],
                     center: .center,
                     startRadius: 0,
                     endRadius: 260

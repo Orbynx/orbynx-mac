@@ -23,7 +23,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            Theme.canvas.ignoresSafeArea()
+            Backdrop().ignoresSafeArea()
 
             if !showSplash {
                 HomeView(
@@ -59,7 +59,7 @@ struct RootView: View {
             }
         }
         .frame(minWidth: 960, minHeight: 640)
-        .preferredColorScheme(.light)
+        .preferredColorScheme(Theme.isDark ? .dark : .light)
         .sheet(isPresented: $showThemes) {
             ThemeGalleryView(store: ThemeStore.shared) { showThemes = false }
         }

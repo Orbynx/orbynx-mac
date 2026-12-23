@@ -76,7 +76,10 @@ struct Sidebar: View {
         .background {
             ZStack {
                 Theme.canvas
-                LinearGradient(colors: [Theme.palette.wash.opacity(0.75), Theme.subtleSurface], startPoint: .top, endPoint: .center)
+                LinearGradient(
+                    colors: [Theme.palette.wash.opacity(0.75), Theme.isDark ? Theme.surface.opacity(0.7) : Theme.subtleSurface],
+                    startPoint: .top, endPoint: .center
+                )
             }
             .ignoresSafeArea()
         }
@@ -238,10 +241,10 @@ private struct DeviceSwitcher: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Theme.canvas)
-                .shadow(color: Theme.ink.opacity(hovering || showsDevices ? 0.10 : 0.05), radius: hovering || showsDevices ? 12 : 7, y: 4)
+                .fill(Theme.raised)
+                .shadow(color: Theme.shadow(hovering || showsDevices ? 0.10 : 0.05), radius: hovering || showsDevices ? 12 : 7, y: 4)
         )
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.edge))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.2), value: hovering)
     }
@@ -333,21 +336,21 @@ private struct SidebarRow: View {
                     if isPlanned {
                         Text("Soon")
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(isSelected ? .white.opacity(0.85) : Theme.secondaryInk)
+                            .foregroundStyle(isSelected ? Theme.onAccent.opacity(0.85) : Theme.secondaryInk)
                             .padding(.trailing, 14)
                     }
                 }
                 .onlyWhenOpen(isOpen)
             }
-            .foregroundStyle(isSelected ? .white : Theme.ink)
+            .foregroundStyle(isSelected ? Theme.onAccent : Theme.ink)
             .frame(height: 40)
             .sidebarWidth(isOpen: isOpen)
             .background {
                 let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
                 if isSelected {
-                    shape.fill(Theme.accent).shadow(color: Theme.primary.opacity(0.22), radius: 6, y: 3)
+                    shape.fill(Theme.accent).shadow(color: Theme.primary.opacity(Theme.isDark ? 0.36 : 0.22), radius: Theme.isDark ? 10 : 6, y: Theme.isDark ? 0 : 3)
                 } else if hovering {
-                    shape.fill(Theme.primary.opacity(0.07))
+                    shape.fill(Theme.primary.opacity(Theme.isDark ? 0.12 : 0.07))
                 }
             }
             .contentShape(Rectangle())
