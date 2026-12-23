@@ -6,7 +6,7 @@ Orbynx securely links a user's own devices and lets them talk directly over the 
 
 ## 1. Current state and next task
 
-**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While the app is open, the phone announces itself, answers its linked Macs, and publishes its battery and screen time to them. See §8 for what is tested and what is not.
+**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While a Mac is linked, the phone announces itself, answers its linked Macs, and publishes its battery and screen time to them, also when the app is closed. Macs can browse its files: folders and details only, no contents yet. See §8 for what is tested and what is not.
 
 **Mac, already built:** its side of the same. It connects to a linked phone by itself and keeps an encrypted session open.
 
@@ -20,7 +20,9 @@ Build in this order. Finish and test each step before starting the next.
 
 **The Mac finds the phone, never the other way round** (decided by the user on 2026-12-23). Don't add a search for Macs here.
 
-Out of scope until all five work: file transfer, notifications, clipboard, calls.
+The user started the files feature on 2026-12-23. Its first part, browsing, is done. **Next:** downloading the selected files to the Mac, which has only its buttons so far.
+
+Out of scope until all five work: notifications, clipboard, calls.
 
 Update this section and §8 whenever a step is completed.
 
@@ -116,13 +118,14 @@ How the Mac behaves today:
 
 The Noise session replaces the HKDF pairing secret of earlier versions. The protocol (`Noise_XK_25519_ChaChaPoly_BLAKE2s`), the message types and their order are in `../orbynx-mac/AGENTS.md`, under "Contract Android must match (secure channel)" and "Exchange invariants". Here, `SecureChannel`, `PeerMessage` and `PairingService` implement them. Keep the vectors in `PeerMessageTest` equal to the Mac's `PeerMessageTests`.
 
-Types `01` to `06` are for pairing, `10` to `16` for a session with a linked Mac. Each group is refused in the other place.
+Types `01` to `06` are for pairing, `10` to `19` for a session with a linked Mac. Each group is refused in the other place.
 
 A session with a linked Mac (`MacSessions`):
 - The Mac connects to the announced port (§4.6) as the Noise initiator, with the phone's pinned key. The phone is the responder.
 - The Mac sends `hello`. The phone answers `hello`, or `notLinked` if the proven key is not stored, and then closes. The `hello` id must be the one stored with that key.
 - The Mac sends `ping` every 10 seconds and the phone answers `pong`. Each side ends the session after 25 seconds without a message.
 - The Mac sends `subscribe` with topics. The phone sends the current `battery` or `screenTime` at once and again whenever it changes. It publishes nothing before that, and ignores unknown topics.
+- The Mac sends `listFiles` with an id, a path and a `PageRequest` (`limit`, `cursor`). The phone answers each with `files`, which has a `Page` (`items`, `next`, `total`), or `filesFailed`. The rules are in the Mac's AGENTS.md, under "Files".
 - `notLinked` may also come later, when a user removes the other device. The receiver keeps its entry until its own user removes it.
 
 ### 4.5 What the phone reports about itself
@@ -164,7 +167,10 @@ They travel as JSON in the `<device>` object of §4.4.
 Permissions and backup:
 - `CAMERA` and, on API 37 and later, `ACCESS_LOCAL_NETWORK` are requested when the scanner opens. Android 17 blocks local network access without the second one ([official guide](https://developer.android.com/privacy-and-security/local-network-permission)). Do not request it on older versions.
 - The announcement needs the same local network permission. It does not ask for it: without it, it tries again every 10 seconds.
+- `POST_NOTIFICATIONS` is requested on the list of Macs once one is linked. The background services run without it, but show no notification.
+- The foreground services have the type `connectedDevice`, which covers devices on the network and has no time limit (`dataSync` has one). It needs one permission of a [list](https://developer.android.com/develop/background-work/services/fgs/service-types), so `CHANGE_NETWORK_STATE` is declared only for that.
 - `PACKAGE_USAGE_STATS` is for the screen time. The user turns it on in the system settings (Usage access), which `MacScreen` opens. `<queries>` in the manifest lets the app read the names of apps with an icon.
+- `MANAGE_EXTERNAL_STORAGE` ("All files access") is for browsing the files. Without it, Android shows an app only its own files and media. The user turns it on in the system settings, which `MacScreen` opens. Taking it back ends the app's process. Google Play allows it only for some kinds of apps, after a review.
 - Backup and device transfer are off for everything, so a restored phone cannot copy another's identity.
 
 ## 6. Code layout and conventions
@@ -174,16 +180,18 @@ One folder for each area. Only `devices/` has folders below it, one for each res
 ```
 app/src/main/java/com/orbynx/orbynx_android/
   app/            OrbynxApplication (creates the services), MainActivity, MainViewModel, splash, themes screen
+  background/     BackgroundService (PresenceService, ReportService, FileService), ForegroundService
   security/       DeviceIdentity, DeviceIdentityManager, KeystoreStorage
   pairing/        PairingPayload, PairingSessionValidator, PairingService, ScanScreen, CameraScanner
   devices/        DevicesScreen, MacScreen, ThisPhone
     monitoring/   PhoneBattery, PhoneScreenTime, ScreenTimeCalculator
     session/      MacSessions, PhoneAnnouncer
     storage/      TrustedMac, DeviceDatabase, DeviceStorageError, DeviceStorageManager
-  communication/  SecureChannel, PeerMessage, PhoneReports
+  files/          PhoneFiles
+  communication/  SecureChannel, PeerMessage, PhoneReports, Page, FileMessages
   shared/         TCPConnection, MessageFrame, NetworkError, LocalNetwork, theme, common UI
 app/src/test/          unit tests, same folders
-app/src/androidTest/   tests that need a device (Keystore, X25519, Room, Noise, mDNS)
+app/src/androidTest/   tests that need a device (Keystore, X25519, Room, Noise, mDNS, foreground services)
 ```
 
 - Kotlin only. Keep protocol code (payload, framing, key derivation) free of Android classes, so it runs in fast JVM unit tests.
@@ -265,16 +273,29 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 - `PeerMessage`: the messages and their encoding. `DeviceDescription` is untrusted: decoding checks only its shape.
 - `TCPConnection`: frames over a socket that either side opened. Cancelling or timing out closes it. Reads are not buffered, so nothing can be read after a close.
 - `DeviceStorageManager`: the only code that uses the database. `devices` are the Macs approved on both devices, with their pinned key (table `trusted_macs`). `checkCanTrust`, `trust`, `find`, `describe`, `revoke`. `describe` updates the name, model and system, and never adds a Mac. A known id with another key throws `IdentityChanged`, and a known key under another id throws `IdentityInUse`. The check and the write are one transaction. Linking again with the same id and key updates only the name, model and system. Only `PairingService` calls `trust`.
-- `PhoneAnnouncer`: `run()` announces this phone while a Mac is linked, until cancelled (§4.6). `MainActivity` runs it, through `MainViewModel.announcing`, while the app is on screen and for 5 seconds after, so turning the phone does not interrupt it. In the background the phone is offline for the Mac. Close the port to end a pending `accept`: it ignores cancellation, and waiting for it hangs. It hands each visitor to `MacSessions.answer`, closes it afterwards, and ends all of them when the announcement ends.
+- `BackgroundService`: the interface for work that goes on when the app is closed, with one function, `run()`. `PresenceService` keeps the phone online (`PhoneAnnouncer.run`, which also answers the heartbeat), `ReportService` sends the battery and screen time (`MacSessions.publish`), and `FileService` answers requests for folders (`MacSessions.answerFiles`).
+- `ForegroundService`: the abstract Android service that runs one `BackgroundService`. Its factory method `createService()` decides which: `PresenceForegroundService`, `ReportForegroundService` and `FileForegroundService` override it. To add another, write a `BackgroundService` and a subclass, and add it to `startAll` and the manifest. Invariants:
+  - `MainActivity` calls `startAll` whenever the app comes on screen and a Mac is linked. Android refuses a start from the background.
+  - It runs while a Mac is linked and stops itself after the last one was removed. If the system ends it, the system starts it again (`START_STICKY`).
+  - All of them share one notification id, so the user sees one notification. It says which Mac is connected.
+- `PhoneAnnouncer`: `run()` announces this phone while a Mac is linked, until cancelled (§4.6). Close the port to end a pending `accept`: it ignores cancellation, and waiting for it hangs. It hands each visitor to `MacSessions.answer`, closes it afterwards, and ends all of them when the announcement ends.
 - `MacSessions`: the open sessions with linked Macs. `answer(visitor)` runs one from the handshake to its end, `connected` has the ids of the connected Macs, and `unlink(id)` removes a Mac. Invariants:
   - Always remove a Mac with `unlink`, not `revoke`. It tells the Mac first, because deleting the last Mac ends every session.
   - A session is registered before the Mac's details are saved, so a Mac that is being removed never keeps one.
   - Read `hello` before answering `notLinked`: closing with unread data can destroy the answer on its way.
   - One session for each Mac: a new one replaces the old one. At most four visitors that have not proven a linked key are heard at once.
+  - `answer` keeps the heartbeat going, and `publish()` sends the reports of all sessions. Neither needs the other: a subscription is kept until `publish` runs.
+  - `answerFiles(list)` answers one request at a time for each Mac, apart from `answer`, so a slow folder never holds up the heartbeat. Requests wait until it runs. Only the newest 8 are kept, because the Mac's user has moved on from the others.
   - `publishers` are the flows a Mac can subscribe to, by topic. A new subscription stops the old flows but never a message on its way: cancelling `send` closes the channel. A flow must not fail, because that would end the session.
 - `batteryStatus()` (`PhoneBattery`): a flow from the system's battery broadcast. It repeats only when the level, state or source changes.
-- `PhoneScreenTime`: the last 7 days from the system's usage events, every 5 minutes, and within 2 seconds after the user allowed it. It leaves out the home screen. Never log it.
+- `PhoneScreenTime`: the last 7 days from the system's usage events, every 5 minutes, and as soon as the user allowed it. The system tells about that change: asking again and again would drain the battery in the background. It leaves out the home screen. Never log it.
 - `ScreenTimeCalculator`: adds up the events by day, hour and app, without Android classes. A killed app sends only `ACTIVITY_STOPPED`, never `ACTIVITY_PAUSED`, so both end it. A stop within 10 seconds after a pause is ignored if the screen was shown again, because it belongs to the old window.
+- `PhoneFiles`: `list(request)` reads one page of a folder in the shared storage (internal storage only, no SD card). It always has an answer. Invariants:
+  - The path comes from the network. It must never leave the shared storage, because the app's own files hold the identity key: parts like `..` are refused, and so are links that lead out.
+  - The cursor is the position of the last entry (`d` or `f`, then its name), not a number. So files that come or go between two pages never skip or repeat others.
+  - A page ends early if its entries are larger than `FileList.MAX_ENTRY_BYTES`, so that it fits in one frame.
+  - Names that start with a dot are left out and not counted. A folder that can't be read is a failure, never an empty folder.
+  - Never log paths or names.
 - `MacScreen`: the page of one linked Mac, opened by tapping its card (`Route.Mac`). It shows what is stored about the Mac. It and the Mac's card show Connected while `MacSessions.connected` has the Mac, otherwise Linked. Features for one Mac go here.
 - `ThisPhone`: what Macs are told about this phone. The id is random and kept in preferences.
 - `KeystoreStorage`: secrets in `noBackupFilesDir`, encrypted with a Keystore AES key. It never overwrites a secret.
@@ -290,9 +311,15 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **Real phone, checked on 2026-12-23** (CPH2603, Android 15, with the Mac on its hotspot, a debug build and the running Mac app): the Mac connected by itself and the phone showed Connected. Leaving the app or killing it ended the session, and opening it connected again within 5 seconds. Switching away for 1 to 3 seconds kept the session. When the screen turns off, the phone goes offline, as decided.
 **Battery and screen time, checked on 2026-12-23 on the emulator** (Android 17): the Mac's code paired with the app, got the battery, saw it change from charging to 37% on battery, was told that screen time is not allowed, and got it by itself once it was. System UI's total equalled the system's own. The totals of an emulator are too high after the computer slept: it freezes with the app on screen.
 **Confirmed by the user on 2026-12-23:** the battery and screen time of a real phone (CPH2603, Android 15) look right on the Mac's dashboard. Both apps were installed with `../orbynx-mac/scripts/install.sh` over wireless debugging, and the phone was still linked.
-**Not tested yet:** battery and screen time in a release build, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
+**In the background, checked on 2026-12-23 on an emulator** (Android 17), with a small stand-in for the Mac app that uses the real Noise library, over a port forwarded by adb. The session stayed open and every ping was answered within 40 ms while the app was swiped away, the screen was off and Doze was forced. Battery changes and the screen time arrived. After its process was killed, the system restarted both services within 2 seconds and the Mac could connect again. Removing the Mac stopped both and the notification. The release build connected, showed the notification, and stopped after removing the Mac.
+**In the background on a real phone, checked on 2026-12-23** (CPH2603, Android 15, a debug build, the real Mac app, normal Wi-Fi): the Mac connected by itself, and the session went on after the app was swiped away. **Known problem:** about 30 seconds after the screen turns off, OPPO's battery manager freezes the process, although its foreground services run (log: `OplusHansManager: freeze uid … scene: LcdOff`). The session ends, and the Mac's new attempts get no answer. Not tried yet: allowing background activity for Orbynx in the phone's battery settings, and whether it connects again when the screen turns on.
+**Files, checked on 2026-12-23 on the emulator** (Android 17), with the Mac's own code paired with the app over a port forwarded by adb and the app in the background: the top of the storage, folders, file types, and all 5,000 files of one folder in pages of 100 (9.3 seconds together). `Android/data` was refused as unreadable, and paths that lead out as not found. The user's side of allowing it was not part of this: adb turned on the access. The release build was only built, not run.
+**Not tested yet:** files on a real phone, the way to the "All files access" page, and taking the access back. Also the battery use of the background services, and whether a sleeping Wi-Fi chip misses the Mac's search; they do not start after the phone restarts, until the app is opened. Also battery and screen time in a release build on a real phone, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
 
 **Decisions**
+- **2026-12-23: Files are read with "All files access"**, not the system's folder picker. *Reason:* the user wants to browse all files and folders from the Mac at any time, also while the app is closed. The picker needs the phone's user for each folder and can't open the top of the storage.
+- **2026-12-23: Folders are requested, not subscribed to**, in pages that continue after the last name. *Reason:* a folder can have thousands of files, a message at most 65 KB, and files change while someone browses.
+- **2026-12-23: The phone stays connected in the background**, with foreground services and a permanent notification, as the user decided. It replaces decision 2 of `../orbynx-mac/docs/reconnect-plan.md` ("offline, as now"). The services are created with the factory method pattern, also as the user decided.
 - **2026-12-23: The phone announces itself and never looks for Macs**, with Android's own `NsdManager`. *Reason:* the user wants the phone to be reached from the Mac. No new dependency is needed.
 - **2026-12-22: JCA for cryptography, not Tink.** Tink marks its `X25519` class as alpha and not for production. JCA has X25519 from API 33, so `minSdk` is 33.
 - **2026-12-22: The identity key is encrypted by a Keystore key, not created inside Keystore.** Noise libraries usually need the raw private key. The file holds the 32-byte public key followed by the 32-byte private key.

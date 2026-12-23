@@ -229,7 +229,7 @@ No architecture, language, library, or implementation strategy is mandatory unle
 
 Read this section before you change a module. Update it in the same change whenever a module gains, loses or changes a responsibility or a cross-platform contract.
 
-**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx is open on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and sidebar pages for the planned features, which say that they aren't available yet. The phone publishes both through the session. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
+**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx is open on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and sidebar pages for the planned features, which say that they aren't available yet. The phone publishes both through the session. The Files page browses the phone's folders and selects files. Downloading them isn't built yet: the buttons are there, and Download says so. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
 
 `docs/orbynx-android-AGENTS.md` is a copy of `../orbynx-android/AGENTS.md`, which is the one to edit. Copy it here again after changing it.
 
@@ -242,7 +242,7 @@ orbynx-mac/
   Communication/       how devices talk, without UI: SecureChannel
     Messages/          what they say, one file per type of content
     Transport/         TCP, frames, addresses and the Bonjour names
-  Features/<Name>/     one folder per feature (Pairing, Devices, Dashboard, Appearance)
+  Features/<Name>/     one folder per feature (Pairing, Devices, Dashboard, Files, Appearance)
   Shared/              utilities that know nothing about devices (incl. UI theme)
 Info.plist             only NSBonjourServices; Xcode generates the rest from the build settings
 orbynx-macTests/       mirrors the source folders
@@ -251,7 +251,7 @@ scripts/run.sh         builds and launches the Debug app, then follows its log (
 scripts/install.sh     installs and opens both apps: the phone over wireless debugging first, then this Mac (`--help`)
 ```
 
-- Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing and Dashboard may use Devices, but Devices uses neither.
+- Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing, Dashboard and Files may use Devices, but Devices uses none of them.
 - What a phone sends is a message, so its type goes in `Communication/Messages`, not in the feature that shows it.
 - The default actor isolation is MainActor. Domain and crypto types are marked `nonisolated` and `Sendable`.
 - Errors use typed `throws(...)`, with one error enum per layer. Every error enum conforms to `LocalizedError`.
@@ -291,6 +291,8 @@ Sessions after pairing are in Devices (`DeviceSession`). The trusted-device stor
 | `Messages/ReportTopic.swift` | What a Mac can subscribe to. |
 | `Messages/BatteryStatus.swift` | A phone's battery, and its validation. |
 | `Messages/ScreenTime.swift` | A phone's screen time, and its validation. |
+| `Messages/Page.swift` | `PageRequest` and `Page<Item>`: how a long list is asked for and sent in parts. For every feature that lists something. |
+| `Messages/FileMessages.swift` | The request for a folder, its two answers, and `FileEntry` with its validation. |
 | `Transport/TCPConnection.swift` | One `NWConnection` carrying frames: `start`, `send`, `receive(timeout:)`, `close`. Inbound from `TCPListener`, or outbound with `init(host:port:)` or `init(to:)` for a Bonjour service. |
 | `Transport/TCPListener.swift` | One `NWListener`: `start()` returns the bound port, accepted connections arrive on `connections`, `stop()`. Local-link peers only by default. |
 | `Transport/MessageFrame.swift` | The 2-byte length-prefixed frame format on TCP (shared contract below). |
@@ -328,12 +330,20 @@ Contract Android must match (secure channel):
 | `14` | `subscribe` | Mac → phone | `{"topics": ["battery", "screenTime"]}` |
 | `15` | `battery` | phone → Mac | `{"level", "state", "source"}` |
 | `16` | `screenTime` | phone → Mac | `{"access", "days": [{"date", "seconds", "hours", "apps": [{"id", "name", "seconds"}]}]}` |
+| `17` | `listFiles` | Mac → phone | `{"id", "path", "page": {"limit", "cursor"}}` |
+| `18` | `files` | phone → Mac | `{"id", "page": {"items": [<entry>], "next", "total"}}` |
+| `19` | `filesFailed` | phone → Mac | `{"id", "reason"}` |
 
 - `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
 - `subscribe`: the phone sends the current value of each topic at once, and again whenever it changes. A new `subscribe` replaces the last one, so sending it again refreshes. Unknown topics are ignored. The phone publishes nothing before it.
 - `battery`: `level` is 0 to 100. `state` is `charging`, `discharging`, `full`, `notCharging` or `unknown`. `source` is `ac`, `usb`, `wireless` or `dock`, and missing when nothing is plugged in. The Mac reads an unknown state as `unknown` and an unknown source as none.
 - `screenTime`: without the phone user's permission, `access` is false and `days` is empty. Otherwise at most 7 days, oldest first, the last one today. `date` is `YYYY-MM-DD` in the phone's time zone, `hours` has 24 values of 0 to 7200 seconds, `seconds` is at most 25 hours. At most 12 apps, longest first; `id` is the package name (1 to 255 bytes), and `name` has 1 to 40 characters and no control characters.
-- `01` to `06` are for pairing, `10` to `16` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
+- Files: the phone answers each `listFiles` with one `files` or `filesFailed` that has the same `id`.
+  - `path` is relative to the top of the phone's shared storage, with `/` between the exact names. Empty for the top. The phone refuses `.`, `..` and empty parts as `notFound`.
+  - `limit` is 1 to 200. `cursor` is missing for the first page, and otherwise the `next` of the page before, unchanged. Only the phone knows what it means. A page can have fewer items than `limit` and still have a `next`. `next` is missing on the last page. `total` counts the whole folder.
+  - `<entry>` is `{"name", "kind", "modified", "size", "type", "items"}`. `kind` is `folder` or `file`, and `modified` is in Unix seconds. Files have `size` in bytes, and `type` (MIME) if it is known. Folders have `items`, how many entries they have, if they can be read. Folders come first, then files, both by name. Hidden files are left out.
+  - `reason` is `noAccess` (the phone's user has not allowed it), `notFound` or `unreadable`. The Mac reads an unknown reason as `unreadable`.
+- `01` to `06` are for pairing, `10` to `19` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
 - Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
 
 Secure channel invariants:
@@ -446,8 +456,9 @@ Not implemented yet:
 | `ThisMac.swift` | `DeviceDescription.thisMac()`: what phones are told about this Mac. The id is random, kept in user defaults under `orbynx.installation-id`. |
 | `LinkedDevice.swift` | Read-only UI snapshot of a trusted device, plus its live status, when it was last seen, and its last battery status and screen time. |
 | `Session/DeviceDiscovery.swift` | Finds where linked phones are with Bonjour (`@Observable`, MainActor): `endpoints(of:)`. |
-| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
-| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, and `refresh` asks for new reports. |
+| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `files`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
+| `Session/FileListError.swift` | Why a folder could not be listed. |
+| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, `refresh` asks for new reports, and `files` for one page of a folder. |
 | `DevicesView.swift` | The first screen: a card for each linked device, and Link New Device. Also `DeviceTile`, and `NoDevicesView`, shown while no device is linked. |
 | `StatusDot.swift` | The title and color of a status, and its dot. |
 | `BatteryGlyph.swift` | The words and color for a `BatteryStatus`, and its small icon for the list and the sidebar. |
@@ -484,6 +495,10 @@ Report invariants:
 - Reports are validated (`isValid`) before they reach the UI. An invalid one ends the session.
 - Reports stay in memory only, also after the phone left, and `unlink` forgets them. Never save or log them: screen time is private.
 
+File request invariants:
+- Each request ends: with its answer, after 15 s, or with the session. An answer that nobody waits for is ignored.
+- An answer outside the contract ends the session, like a report.
+
 Not implemented yet:
 - Renaming a device.
 
@@ -496,6 +511,32 @@ Not implemented yet:
 | `BatteryOrbit.swift` | The battery in the hero. |
 | `ScreenTimeSection.swift` | The day picker, the most used apps, and why there is no screen time. |
 | `ScreenTimeCharts.swift` | The week and the hours of one day, with Swift Charts. `DurationScale` picks round marks. |
+
+### Files (`orbynx-mac/Features/Files/`)
+
+| File | Responsibility |
+|---|---|
+| `FilesView.swift` | The Files page of one device: header, breadcrumbs, the folder, the selection bar. |
+| `FileBrowser.swift` | The model (`@Observable`, MainActor): where the user is (`path`), the folder being shown (`listing`), its pages, the folders above it, and the selection. |
+| `FileGrid.swift` | The cards of a folder, or why there are none. Loads the next page when its end comes into view. |
+| `FileCard.swift` | One file or folder: open, select, info. |
+| `FileInfoView.swift`, `FileText.swift` | The details of an entry, and their words. |
+| `FileIcon.swift`, `FileCategory.swift` | The drawn icons, and which type a file has. |
+| `SelectionBar.swift` | The number and size of the selection, Download, and the menu for the download folder. |
+| `DownloadLocation.swift` | Where downloads will be saved: `~/orbynx/downloads`, or a folder the user picked, kept as a bookmark in user defaults (`orbynx.download-location`). |
+
+Invariants:
+- Names and paths are private: they stay in memory, are never logged, and are forgotten with the device.
+- Show `displayName`, but send `name` back. `FileEntry.id` is the bytes of the name, because Swift takes two spellings of "é" for the same text and Android for two files.
+- `HomeView` keeps one `FileBrowser` for each device, so that the page opens where the user left it.
+- `path` changes at the click, and `listing` once the files are here, so that a page never slides in empty. After 350 ms without an answer, it shows that it is loading.
+- Going back shows the folder as it was at once, and asks the phone again. If nothing changed, its loaded pages stay, otherwise as many are loaded again. It opens where the user had scrolled to. Only the folders above the current one are remembered.
+- After `disconnected`, the folder is not loaded again by itself. A phone app without files ends the session when it is asked, and that would never stop.
+- A selection belongs to one folder. Select All selects only what is loaded.
+- Never put `opacity` on a button that lies on another one. Partly transparent, it lets clicks through, and the mark of a folder would open it.
+
+Not implemented yet:
+- Downloading. The sandbox can't write to `~/orbynx/downloads` without another entitlement or the user picking it. A folder the user picked works through its bookmark.
 
 ### Appearance (`orbynx-mac/Features/Appearance/`)
 
@@ -510,7 +551,7 @@ Not implemented yet:
 | `RootView.swift` | Splash, then `HomeView`. Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery` and `DeviceConnections`. The last two run while the window is open. |
 | `HomeView.swift` | The sidebar, and next to it the list of devices, a page of one device, or Link New Device. Takes plain values, so it can be previewed and tested without services. Remembers the open sidebar in user defaults (`orbynx.sidebar-open`). |
 | `Sidebar.swift` | The logo (opens and closes the sidebar, ⌃⌘S), Devices (⌘0), the device being shown with its battery and the list of others, its pages (⌘1 to ⌘8) and Themes (⇧⌘T). Closed, it is a rail of icons, and the logo turns into the open icon while the pointer is over it. |
-| `DevicePage.swift` | The pages of one device. Only Dashboard is `isAvailable`. A new feature gets its own `Features/<Name>/` folder and is shown by `HomeView`. |
+| `DevicePage.swift` | The pages of one device. Only Dashboard and Files are `isAvailable`. A new feature gets its own `Features/<Name>/` folder and is shown by `HomeView`. |
 | `PlannedPageView.swift` | The page of a feature that isn't built yet. |
 | `SplashView.swift` | The launch animation (shortened when Reduce Motion is on). |
 
@@ -529,6 +570,8 @@ UI invariants:
 | `UI/Theme.swift` | Light-only design tokens: the selected palette's accent and ink, shared neutrals and status colors, type, card style, and button styles. |
 | `UI/ThemePalette.swift` | The four palettes (Obsidian is the default, then Emerald, Sapphire and Copper) and `ThemeStore`, which saves the choice in user defaults under `orbynx.theme`. |
 | `UI/Notice.swift`, `UI/Entrance.swift` | `NoticeView`, for something the user should fix, and the `entrance` animation. |
+| `UI/BreadcrumbBar.swift` | A row of steps that lead back. Those in the middle move into a menu when there is no room. It measures the names itself: `ViewThatFits` tried every row again in each frame, half of the work of a folder change. |
+| `UI/PageSlider.swift` | Shows one page at a time and slides to the next one with Core Animation. For pages with much on them: SwiftUI draws all of both pages again in each frame, which stuttered (about 20 frames per second). A page gets no environment from outside. |
 | `UI/QRCodeView.swift` | Draws a `QRCodeMatrix` with rounded modules. A test checks that the styled rendering still scans back to the payload. |
 | `UI/OrbitMark.swift` | The animated Orbynx logo mark. |
 
@@ -562,4 +605,6 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-23: The Bonjour name is the first 16 characters of the identity fingerprint.** *Rationale:* a linked device is recognized without connecting to strangers. Known limit: people on the same network can recognize the device again later.
 - **2026-12-23: Phones publish, and Macs subscribe by topic.** *Rationale:* a phone never sends something that the Mac doesn't know, so the phone app can be updated first. The other way round fails: a phone app older than `subscribe` closes the session, so update the phone first.
 - **2026-12-23: Screen time is the phone's data.** The phone's user allows it in the Android settings, and the Mac keeps it in memory only. *Rationale:* which apps someone uses is private.
+- **2026-12-23: Long lists are sent in pages, and only the phone knows what a cursor means.** *Rationale:* a message has at most 65 KB. The phone continues after the last name, so files that come or go while someone browses never skip or repeat others. `Page` is generic, so photos and messages can use it.
+- **2026-12-23: Downloads will go to `~/orbynx/downloads`, unless the user picks another folder.** Decided by the user.
 - **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.
