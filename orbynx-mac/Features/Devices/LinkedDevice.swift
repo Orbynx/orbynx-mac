@@ -56,16 +56,4 @@ nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
         guard status == .offline || status == .removed, let lastSeenAt else { return "Now" }
         return lastSeenAt.formatted(.relative(presentation: .named))
     }
-
-    /// The first 16 hex digits in groups of four, for display.
-    var shortFingerprint: String { Self.grouped(fingerprint.prefix(16)) }
-
-    /// All 64 hex digits in groups of four, for display.
-    var fullFingerprint: String { Self.grouped(fingerprint[...]) }
-
-    private static func grouped(_ hex: Substring) -> String {
-        stride(from: 0, to: hex.count, by: 4)
-            .map { String(hex.dropFirst($0).prefix(4)) }
-            .joined(separator: " ")
-    }
 }

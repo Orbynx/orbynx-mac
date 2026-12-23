@@ -27,14 +27,14 @@ struct LinkDeviceView: View {
         VStack(spacing: 0) {
             topBar
             ScrollView {
-                HStack(alignment: .center, spacing: 56) {
+                HStack(alignment: .center, spacing: 44) {
                     instructions
                         .frame(maxWidth: 380, alignment: .leading)
                         .entrance(appeared, delay: 0.05)
                     codePanel
                         .entrance(appeared, delay: 0.15)
                 }
-                .padding(.horizontal, 44)
+                .padding(.horizontal, 32)
                 .padding(.vertical, 24)
                 .frame(maxWidth: .infinity)
             }
@@ -61,14 +61,14 @@ struct LinkDeviceView: View {
                 listener.stop()
                 onClose()
             } label: {
-                Label("Devices", systemImage: "chevron.left")
+                Label("Back", systemImage: "chevron.left")
             }
             .buttonStyle(SecondaryButtonStyle())
             .keyboardShortcut(.cancelAction)
             Spacer()
         }
-        .padding(.horizontal, 44)
-        .padding(.top, 8)
+        .padding(.horizontal, 32)
+        .padding(.top, 20)
     }
 
     // MARK: - Instructions
@@ -84,10 +84,12 @@ struct LinkDeviceView: View {
                     .font(Theme.display(30))
                     .foregroundStyle(Theme.ink)
                     .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Keep both devices on the same Wi-Fi network. Your phone connects to this Mac directly.")
                     .font(Theme.body)
                     .foregroundStyle(Theme.secondaryInk)
                     .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(alignment: .leading, spacing: 16) {
@@ -382,6 +384,7 @@ private struct Step: View {
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

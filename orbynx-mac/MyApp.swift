@@ -5,7 +5,7 @@ import SwiftUI
         WindowGroup {
             RootView()
         }
-        .defaultSize(width: 1040, height: 700)
+        .defaultSize(width: 1180, height: 800)
         .windowResizability(.contentMinSize)
         #if os(macOS)
         .windowStyle(.hiddenTitleBar)

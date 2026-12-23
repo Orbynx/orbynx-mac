@@ -283,7 +283,7 @@ struct PairingServiceTests {
 
         try pair(session, via: service)
         let stored = try #require(deviceStore.devices.first)
-        TestLog.log("stored = \(stored.id) \(stored.name) \(stored.shortFingerprint)")
+        TestLog.log("stored = \(stored.id) \(stored.name) \(stored.fingerprint.prefix(16))")
         #expect(deviceStore.devices.count == 1)
         #expect(stored.id == remote.deviceId)
         #expect(stored.name == "Galaxy Tab")
