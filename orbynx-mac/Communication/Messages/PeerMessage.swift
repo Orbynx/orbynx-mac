@@ -33,6 +33,12 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     case battery(BatteryStatus)                                  // 0x15 phone → Mac, if subscribed
     case screenTime(ScreenTime)                                  // 0x16 phone → Mac, if subscribed
 
+    /// Mac → phone: one page of a folder. The phone answers each with `files`
+    /// or `filesFailed`.
+    case listFiles(FileListRequest)                              // 0x17
+    case files(FileList)                                         // 0x18 phone → Mac
+    case filesFailed(FileListFailure)                            // 0x19 phone → Mac
+
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
     private struct SubscribeBody: Codable { let topics: [String] }
@@ -54,6 +60,9 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .subscribe(let topics): try [0x14] + json.encode(SubscribeBody(topics: topics))
         case .battery(let status): try [0x15] + json.encode(status)
         case .screenTime(let screenTime): try [0x16] + json.encode(screenTime)
+        case .listFiles(let request): try [0x17] + json.encode(request)
+        case .files(let list): try [0x18] + json.encode(list)
+        case .filesFailed(let failure): try [0x19] + json.encode(failure)
         }
     }
 
@@ -82,6 +91,9 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x14: self = .subscribe(try json.decode(SubscribeBody.self, from: body).topics)
             case 0x15: self = .battery(try json.decode(BatteryStatus.self, from: body))
             case 0x16: self = .screenTime(try json.decode(ScreenTime.self, from: body))
+            case 0x17: self = .listFiles(try json.decode(FileListRequest.self, from: body))
+            case 0x18: self = .files(try json.decode(FileList.self, from: body))
+            case 0x19: self = .filesFailed(try json.decode(FileListFailure.self, from: body))
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {
