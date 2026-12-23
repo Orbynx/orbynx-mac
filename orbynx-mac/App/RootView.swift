@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// The app's single window: launch animation, then the device list or the
-/// link-a-device screen.
+/// The app's single window: launch animation, then the device list, one
+/// device's page or the link-a-device screen.
 struct RootView: View {
     private enum Route: Equatable {
         case devices
+        /// The page of the linked device with this id.
+        case device(String)
         case linkDevice
     }
 
@@ -23,6 +25,8 @@ struct RootView: View {
     @State private var thisMacFingerprint: String?
     @State private var showThemes = false
 
+    private var devices: [LinkedDevice] { discovery?.devices ?? deviceStore?.devices ?? [] }
+
     var body: some View {
         ZStack {
             Theme.canvas.ignoresSafeArea()
@@ -34,16 +38,28 @@ struct RootView: View {
                         switch route {
                         case .devices:
                             DevicesView(
-                                devices: discovery?.devices ?? deviceStore?.devices ?? [],
+                                devices: devices,
                                 storageError: storageError,
-                                isNetworkBlocked: discovery?.isBlocked ?? false
-                            ) {
-                                if pairing != nil { navigate(to: .linkDevice) }
-                            }
+                                isNetworkBlocked: discovery?.isBlocked ?? false,
+                                onOpen: { navigate(to: .device($0.id)) },
+                                onLinkNewDevice: { if pairing != nil { navigate(to: .linkDevice) } }
+                            )
                                 .transition(.asymmetric(
                                     insertion: .opacity.combined(with: .move(edge: .leading)),
                                     removal: .opacity.combined(with: .offset(x: -40))
                                 ))
+                        case .device(let id):
+                            // From the live list, so the status stays current.
+                            if let device = devices.first(where: { $0.id == id }) {
+                                DeviceView(device: device) { navigate(to: .devices) }
+                                    .transition(.asymmetric(
+                                        insertion: .opacity.combined(with: .offset(x: 60)),
+                                        removal: .opacity.combined(with: .offset(x: 60))
+                                    ))
+                            } else {
+                                // It is no longer linked.
+                                Color.clear.onAppear { navigate(to: .devices) }
+                            }
                         case .linkDevice:
                             if let pairing, let pairingListener {
                                 LinkDeviceView(service: pairing, listener: pairingListener) { navigate(to: .devices) }

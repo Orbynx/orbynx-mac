@@ -7,6 +7,7 @@ struct DevicesView: View {
     var storageError: String? = nil
     /// macOS does not let the app look for devices.
     var isNetworkBlocked = false
+    var onOpen: (LinkedDevice) -> Void
     var onLinkNewDevice: () -> Void
 
     @State private var appeared = false
@@ -34,7 +35,9 @@ struct DevicesView: View {
                 } else {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                         ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
-                            DeviceCard(device: device)
+                            Button { onOpen(device) } label: { DeviceCard(device: device) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Shows details")
                                 .entrance(appeared, delay: 0.12 + Double(index) * 0.07)
                         }
                     }
@@ -150,7 +153,7 @@ private struct DeviceCard: View {
                 }
                 Spacer()
                 MetaItem(label: "Last seen", alignment: .trailing) {
-                    Text(lastSeen)
+                    Text(device.lastSeenText)
                         .font(Theme.caption)
                         .foregroundStyle(Theme.ink.opacity(0.8))
                 }
@@ -162,11 +165,6 @@ private struct DeviceCard: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: hovering)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
-    }
-
-    private var lastSeen: String {
-        guard device.status == .offline, let date = device.lastSeenAt else { return "Now" }
-        return date.formatted(.relative(presentation: .named))
     }
 }
 
@@ -322,25 +320,25 @@ private struct EntranceModifier: ViewModifier {
         }
         return store
     }()
-    DevicesView(devices: store.devices, onLinkNewDevice: {})
+    DevicesView(devices: store.devices, onOpen: { _ in }, onLinkNewDevice: {})
         .frame(width: 1000, height: 640)
         .background(.white)
 }
 
 #Preview("Empty") {
-    DevicesView(devices: [], onLinkNewDevice: {})
+    DevicesView(devices: [], onOpen: { _ in }, onLinkNewDevice: {})
         .frame(width: 1000, height: 640)
         .background(.white)
 }
 
 #Preview("Network blocked") {
-    DevicesView(devices: [], isNetworkBlocked: true, onLinkNewDevice: {})
+    DevicesView(devices: [], isNetworkBlocked: true, onOpen: { _ in }, onLinkNewDevice: {})
         .frame(width: 1000, height: 640)
         .background(.white)
 }
 
 #Preview("Storage error") {
-    DevicesView(devices: [], storageError: "The file couldn't be opened.", onLinkNewDevice: {})
+    DevicesView(devices: [], storageError: "The file couldn't be opened.", onOpen: { _ in }, onLinkNewDevice: {})
         .frame(width: 1000, height: 640)
         .background(.white)
 }
