@@ -44,7 +44,7 @@ struct OrbitMark: View {
                         .trim(from: 0, to: orbitProgress)
                         .stroke(
                             LinearGradient(
-                                colors: [orbit.color.opacity(0.42), orbit.color.opacity(0.08)],
+                                colors: [orbit.color.opacity(colors.isDark ? 0.7 : 0.42), orbit.color.opacity(0.08)],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             ),
@@ -81,7 +81,8 @@ struct OrbitMark: View {
                 )
             )
             .frame(width: diameter, height: diameter)
-            .shadow(color: colors.primary.opacity(0.35), radius: size * 0.09, y: size * 0.03)
+            // A shadow below it, or its own light all around.
+            .shadow(color: colors.primary.opacity(colors.isDark ? 0.6 : 0.35), radius: size * (colors.isDark ? 0.13 : 0.09), y: colors.isDark ? 0 : size * 0.03)
             .scaleEffect(coreScale)
     }
 
@@ -103,7 +104,7 @@ struct OrbitMark: View {
             .fill(orbit.color)
             .overlay(Circle().fill(RadialGradient(colors: [.white.opacity(0.7), .clear], center: .topLeading, startRadius: 0, endRadius: diameter)))
             .frame(width: diameter, height: diameter)
-            .shadow(color: orbit.color.opacity(0.5), radius: diameter * 0.5)
+            .shadow(color: orbit.color.opacity(colors.isDark ? 0.9 : 0.5), radius: diameter * (colors.isDark ? 0.8 : 0.5))
             .opacity(orbitProgress < 1 ? Double(orbitProgress) : 0.55 + 0.45 * depth)
             .offset(x: x, y: y)
             .zIndex(sin(angle) > 0 ? 2 : 0.5)
