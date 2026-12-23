@@ -203,10 +203,11 @@ struct PairingExchangeTests {
         #expect(service.currentSession?.state == .waitingForDevice)
     }
 
-    @Test func aRequestMustComeFirst() async throws {
+    @Test(arguments: [PeerMessage.pairStored, .ping])
+    func aRequestMustComeFirst(message: PeerMessage) async throws {
         defer { listener.stop() }
         let channel = try await dial(showCode(), as: newPhone())
-        try await channel.send(.pairStored)
+        try await channel.send(message)
         #expect(await isClosed(channel))
         #expect(service.currentSession?.state == .waitingForDevice)
     }
@@ -226,7 +227,7 @@ struct PairingExchangeTests {
         #expect(store.devices.isEmpty)
     }
 
-    enum PhoneExit: CaseIterable { case declines, disconnects, sendsNonsense }
+    enum PhoneExit: CaseIterable { case declines, disconnects, sendsNonsense, startsASession }
 
     /// The Mac's user finds out at once, also after either side confirmed.
     @Test(arguments: PhoneExit.allCases, [0, 1, 2])
@@ -242,6 +243,7 @@ struct PairingExchangeTests {
         case .declines: try await channel.send(.pairReject(.declined))
         case .disconnects: channel.close()
         case .sendsNonsense: try await channel.send(.pairAccept)
+        case .startsASession: try await channel.send(.hello(PeerMessageTests.phone))
         }
         #expect(try await eventually { service.currentSession?.state == .failed })
         #expect(service.currentSession?.failure == (exit == .declines ? .declinedOnPhone : .connectionLost))

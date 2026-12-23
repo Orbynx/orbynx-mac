@@ -105,7 +105,7 @@ struct PairingExchange {
                 case .pairReject:
                     service.failPairing(sessionId: sessionId, reason: .declinedOnPhone)
                     return
-                case .pairRequest, .pairDetails, .pairAccept:
+                default:
                     throw SecureChannelError.unexpectedMessage
                 }
             }

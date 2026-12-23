@@ -12,6 +12,9 @@ nonisolated struct DeviceDescription: Codable, Equatable, Sendable {
 
 /// A message inside a `SecureChannel`: type (1 byte) || JSON body, empty for
 /// most types. Shared contract with Android.
+///
+/// The `pair` messages link two devices. The others belong to a session with a
+/// linked device. Each is refused in the other place.
 nonisolated enum PeerMessage: Equatable, Sendable {
     nonisolated enum RejectReason: String, Codable, Sendable {
         /// A user said no, or left the pairing screen.
@@ -29,6 +32,11 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     case pairStored                                              // 0x05 phone → Mac: saved
     case pairReject(RejectReason)                                // 0x06 either way
 
+    case hello(DeviceDescription)                                // 0x10 both ways: opens a session
+    case ping                                                    // 0x11 Mac → phone
+    case pong                                                    // 0x12 phone → Mac
+    case notLinked                                               // 0x13 either way: not trusted, or no longer
+
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
 
@@ -42,6 +50,10 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .pairAccept: Data([0x04])
         case .pairStored: Data([0x05])
         case .pairReject(let reason): try [0x06] + json.encode(PairRejectBody(reason: reason.rawValue))
+        case .hello(let device): try [0x10] + json.encode(device)
+        case .ping: Data([0x11])
+        case .pong: Data([0x12])
+        case .notLinked: Data([0x13])
         }
     }
 
@@ -63,6 +75,10 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x06:
                 let reason = try json.decode(PairRejectBody.self, from: body).reason
                 self = .pairReject(RejectReason(rawValue: reason) ?? .refused)
+            case 0x10: self = .hello(try json.decode(DeviceDescription.self, from: body))
+            case 0x11: self = .ping
+            case 0x12: self = .pong
+            case 0x13: self = .notLinked
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {
