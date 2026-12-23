@@ -542,7 +542,7 @@ Not implemented yet:
 
 | File | Responsibility |
 |---|---|
-| `ThemeGalleryView.swift` | Theme gallery sheet: a live mini preview of every palette. Choosing one applies it right away through `ThemeStore`. |
+| `ThemeGalleryView.swift` | Theme gallery sheet: a live mini preview of every palette, the dark ones first. Choosing one applies it right away through `ThemeStore`. |
 
 ### App (`orbynx-mac/App/`)
 
@@ -567,8 +567,9 @@ UI invariants:
 | `Concurrency/OneShotContinuation.swift` | A continuation that several callbacks may resume; only the first wins. Bridges Network framework callbacks and timeouts to one `await`. |
 | `QRCode/QRCodeMatrix.swift` | Encodes text as a QR module grid (Core Image, ISO/IEC 18004), quiet zone trimmed. |
 | `Validation/DeviceIdentifier.swift` | The rule for a remote device id: 1–128 ASCII characters from `[A-Za-z0-9-_.]`. Used by pairing and the trusted-device store. |
-| `UI/Theme.swift` | Light-only design tokens: the selected palette's accent and ink, shared neutrals and status colors, type, card style, and button styles. |
-| `UI/ThemePalette.swift` | The four palettes (Obsidian is the default, then Emerald, Sapphire and Copper) and `ThemeStore`, which saves the choice in user defaults under `orbynx.theme`. |
+| `UI/Theme.swift` | Design tokens: the colors of the selected palette, shadows and raised surfaces, type, card style, and button styles. |
+| `UI/ThemePalette.swift` | The four light palettes (Obsidian is the default, then Emerald, Sapphire and Copper), the six dark ones (Eclipse, Graphite, Midnight, Aurora, Nebula, Ember) and `ThemeStore`, which saves the choice in user defaults under `orbynx.theme`. |
+| `UI/Backdrop.swift` | What is behind every page: the canvas, and in dark palettes a glow in two corners. |
 | `UI/Notice.swift`, `UI/Entrance.swift` | `NoticeView`, for something the user should fix, and the `entrance` animation. |
 | `UI/BreadcrumbBar.swift` | A row of steps that lead back. Those in the middle move into a menu when there is no room. It measures the names itself: `ViewThatFits` tried every row again in each frame, half of the work of a folder change. |
 | `UI/PageSlider.swift` | Shows one page at a time and slides to the next one with Core Animation. For pages with much on them: SwiftUI draws all of both pages again in each frame, which stuttered (about 20 frames per second). A page gets no environment from outside. |
@@ -578,7 +579,11 @@ UI invariants:
 Theme invariants:
 - Views read accent colors through `Theme` (`Theme.primary`, `Theme.accent`, ...), never as hard-coded values, so they follow the selected palette. `Theme` reads the `@Observable` `ThemeStore.shared`, so a view redraws when the palette changes.
 - A view that previews a specific palette (the gallery, `OrbitMark(palette:)`) takes the `ThemePalette` as a parameter.
-- Neutrals and status colors (connected, warning, danger) are the same in every palette.
+- `ThemeTones` has the colors that differ between light and dark. All light palettes share one, and the status colors are the same in every dark one.
+- `canvas` is behind everything and `surface` is for cards. They are the same only in light palettes.
+- Text on the accent is `Theme.onAccent`, never white: the accents of dark palettes are bright. What is on white in every palette, such as the QR code, uses `Theme.inkOnWhite`, because `Theme.ink` is light in dark ones. The QR code always stays dark on white, so that every scanner reads it.
+- Shadows use `Theme.shadow`, not `Theme.ink`, which would glow white in dark palettes.
+- The Android app has the same palettes, ids and colors. `ThemePaletteTests` checks the contrast of the dark ones.
 - Palette ids are saved, so never rename one. An unknown saved id falls back to the default.
 
 Mutex invariants:
@@ -607,4 +612,5 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-23: Screen time is the phone's data.** The phone's user allows it in the Android settings, and the Mac keeps it in memory only. *Rationale:* which apps someone uses is private.
 - **2026-12-23: Long lists are sent in pages, and only the phone knows what a cursor means.** *Rationale:* a message has at most 65 KB. The phone continues after the last name, so files that come or go while someone browses never skip or repeat others. `Page` is generic, so photos and messages can use it.
 - **2026-12-23: Downloads will go to `~/orbynx/downloads`, unless the user picks another folder.** Decided by the user.
+- **2026-12-24: Six dark palettes next to the four light ones**, on both apps. Asked for by the user. The user picks one, and it sets the appearance of the window; the dark mode of macOS changes nothing.
 - **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.
