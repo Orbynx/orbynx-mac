@@ -124,7 +124,7 @@ install_android() {
 
   local serial
   while read -r serial; do
-    echo "Installing on $serial…"
+    echo "Installing on ${serial}…"
     # -r keeps the app's data, so its identity and its linked Macs. adb must not
     # read the list of phones, which is this loop's input.
     "$adb" -s "$serial" install -r "$project/app/build/outputs/apk/debug/app-debug.apk" < /dev/null > /dev/null ||
