@@ -31,6 +31,7 @@ struct StatusDot: View {
         ZStack {
             if status == .connected { PulsingRing(color: color ?? status.color) }
             Circle().fill(color ?? status.color).frame(width: 7, height: 7)
+                .shadow(color: status == .connected && Theme.isDark ? (color ?? status.color).opacity(0.8) : .clear, radius: 4)
         }
         .frame(width: 7, height: 7)
         .accessibilityHidden(true)

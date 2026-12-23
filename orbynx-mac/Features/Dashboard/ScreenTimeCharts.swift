@@ -197,7 +197,7 @@ private struct ChartTip: View {
         .font(.system(size: 11))
         .padding(.horizontal, 9)
         .frame(height: 24)
-        .background(Capsule().fill(Theme.canvas).shadow(color: Theme.ink.opacity(0.14), radius: 7, y: 3))
+        .background(Capsule().fill(Theme.isDark ? Theme.subtleSurface : Theme.surface).shadow(color: Theme.shadow(0.14), radius: 7, y: 3))
         .overlay(Capsule().strokeBorder(Theme.hairline))
         .fixedSize()
     }

@@ -35,7 +35,7 @@ struct FileInfoView: View {
         }
         .padding(20)
         .frame(width: 330, alignment: .leading)
-        .background(Theme.canvas)
+        .background(Theme.surface)
     }
 
     private var size: String {

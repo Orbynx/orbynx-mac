@@ -44,11 +44,11 @@ struct FileCard: View {
             .frame(maxWidth: .infinity)
             .frame(height: Self.height)
             .background {
-                shape.fill(Theme.canvas)
-                    .shadow(color: Theme.ink.opacity(hovering ? 0.10 : 0.035), radius: hovering ? 18 : 8, y: hovering ? 9 : 3)
+                shape.fill(Theme.raised)
+                    .shadow(color: Theme.isDark && hovering ? Theme.primary.opacity(0.2) : Theme.shadow(hovering ? 0.10 : 0.035), radius: hovering ? 18 : 8, y: hovering ? 9 : 3)
                 if isSelected { shape.fill(Theme.accentWash) }
             }
-            .overlay(shape.strokeBorder(isSelected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.hairline), lineWidth: isSelected ? 2 : 1))
+            .overlay(shape.strokeBorder(isSelected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.edge), lineWidth: isSelected ? 2 : 1))
             .contentShape(shape)
         }
         .buttonStyle(CardPressStyle())
@@ -101,11 +101,11 @@ private struct SelectionMark: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().fill(isSelected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.canvas))
+                Circle().fill(isSelected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.surface))
                 Circle().strokeBorder(isSelected ? .clear : isProminent ? Theme.tertiaryInk : Theme.hairline, lineWidth: 1.5)
                 Image(systemName: "checkmark")
                     .font(.system(size: 9.5, weight: .heavy))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAccent)
                     .scaleEffect(isSelected ? 1 : 0.3)
                     .opacity(isSelected ? 1 : 0)
             }
@@ -154,7 +154,7 @@ struct FileCardPlaceholder: View {
         .frame(maxWidth: .infinity)
         .frame(height: FileCard.height)
         .opacity(isDim ? 0.45 : 1)
-        .background(shape.fill(Theme.canvas))
+        .background(shape.fill(Theme.surface))
         .overlay(shape.strokeBorder(Theme.hairline))
         .onAppear {
             guard !reduceMotion else { return }

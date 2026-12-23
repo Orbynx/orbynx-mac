@@ -129,7 +129,7 @@ private struct StatusPill: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 23)
-        .background(Capsule().fill(status.color.opacity(0.10)))
+        .background(Capsule().fill(status.color.opacity(Theme.isDark ? 0.16 : 0.10)))
     }
 }
 
@@ -146,7 +146,7 @@ struct DeviceTile: View {
             .foregroundStyle(Theme.accent)
             .frame(width: size, height: size)
             .background(shape.fill(Theme.accentWash))
-            .overlay(shape.strokeBorder(Theme.primary.opacity(0.10)))
+            .overlay(shape.strokeBorder(Theme.primary.opacity(Theme.isDark ? 0.22 : 0.10)))
             .overlay {
                 if let battery = device.battery, device.status == .connected {
                     shape

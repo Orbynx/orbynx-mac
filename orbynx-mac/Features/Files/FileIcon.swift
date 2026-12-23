@@ -43,7 +43,7 @@ private struct FolderIcon: View {
         let front = RoundedRectangle(cornerRadius: size * 0.12, style: .continuous)
         ZStack(alignment: .bottom) {
             FolderBack()
-                .fill(Theme.secondary.mix(with: .black, by: 0.18))
+                .fill(Theme.secondary.mix(with: .black, by: Theme.isDark ? 0.4 : 0.18))
                 .frame(height: size * 0.78)
             if !isEmpty {
                 // What is inside.
@@ -67,7 +67,7 @@ private struct FolderIcon: View {
                     if let symbol {
                         Image(systemName: symbol)
                             .font(.system(size: size * 0.23, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(Theme.onAccent.opacity(Theme.isDark ? 0.75 : 0.92))
                     }
                 }
                 .frame(height: size * 0.56)
@@ -110,15 +110,24 @@ private struct SheetIcon: View {
     let size: CGFloat
 
     var body: some View {
-        let color = category.color
+        // On dark surfaces, a dark sheet in a brighter color.
+        let isDark = Theme.isDark
+        let color = isDark ? category.color.mix(with: .white, by: 0.32) : category.color
+        let paper: [Color] = isDark
+            ? [Theme.surface.mix(with: color, by: 0.3), Theme.surface.mix(with: color, by: 0.14)]
+            : [.white, color.mix(with: .white, by: 0.88)]
+        let outline = isDark ? Theme.surface.mix(with: color, by: 0.55) : color.mix(with: .white, by: 0.55)
+        let foldColors = isDark
+            ? [Theme.surface.mix(with: color, by: 0.8), Theme.surface.mix(with: color, by: 0.5)]
+            : [color.mix(with: .white, by: 0.35), color.mix(with: .white, by: 0.7)]
         let fold = size * 0.2
         let sheet = SheetShape(fold: fold, radius: size * 0.1)
         sheet
-            .fill(LinearGradient(colors: [.white, color.mix(with: .white, by: 0.88)], startPoint: .top, endPoint: .bottom))
-            .overlay(sheet.stroke(color.mix(with: .white, by: 0.55), lineWidth: max(0.75, size / 64)))
+            .fill(LinearGradient(colors: paper, startPoint: .top, endPoint: .bottom))
+            .overlay(sheet.stroke(outline, lineWidth: max(0.75, size / 64)))
             .overlay(alignment: .topTrailing) {
                 FoldShape(radius: size * 0.05)
-                    .fill(LinearGradient(colors: [color.mix(with: .white, by: 0.35), color.mix(with: .white, by: 0.7)], startPoint: .bottomLeading, endPoint: .topTrailing))
+                    .fill(LinearGradient(colors: foldColors, startPoint: .bottomLeading, endPoint: .topTrailing))
                     .frame(width: fold, height: fold)
             }
             .overlay {
@@ -131,7 +140,7 @@ private struct SheetIcon: View {
                 if let label {
                     Text(label)
                         .font(.system(size: size * 0.135, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(isDark ? Theme.canvas : .white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .padding(.horizontal, size * 0.05)

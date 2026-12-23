@@ -129,8 +129,10 @@ struct LinkDeviceView: View {
                         }
                     } else if let code {
                         QRCodeView(matrix: code.matrix)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .blur(radius: isLive ? 0 : 10)
-                            .opacity(isLive ? 1 : 0.35)
+                            // It is white, and the message over it is light in dark palettes.
+                            .opacity(isLive ? 1 : Theme.isDark ? 0.08 : 0.35)
                             .transition(.opacity.combined(with: .scale(scale: 0.96)))
                             .id(code.sessionId)
                     } else {
@@ -152,9 +154,9 @@ struct LinkDeviceView: View {
             .padding(24)
             .background(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(Theme.canvas)
-                    .shadow(color: Theme.primary.opacity(0.10), radius: 40, y: 18)
-                    .shadow(color: Theme.ink.opacity(0.04), radius: 2, y: 1)
+                    .fill(Theme.raised)
+                    .shadow(color: Theme.primary.opacity(Theme.isDark ? 0.18 : 0.10), radius: 40, y: Theme.isDark ? 0 : 18)
+                    .shadow(color: Theme.shadow(0.04), radius: 2, y: 1)
             )
             .overlay(AnimatedBorder(cornerRadius: 26, active: isLive))
 
@@ -373,7 +375,7 @@ private struct Step: View {
         HStack(alignment: .top, spacing: 14) {
             Text("\(number)")
                 .font(.system(size: 12, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onAccent)
                 .frame(width: 24, height: 24)
                 .background(Circle().fill(Theme.accent))
                 .shadow(color: Theme.primary.opacity(0.25), radius: 5, y: 2)

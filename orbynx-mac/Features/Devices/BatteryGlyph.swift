@@ -26,7 +26,7 @@ extension BatteryStatus {
         return [title, power].compactMap(\.self).joined(separator: " · ")
     }
 
-    /// For white backgrounds.
+    /// For the canvas and cards. The hero has its own colors.
     var color: Color {
         if isPluggedIn { return Theme.success }
         return level <= 10 ? Theme.danger : level <= 20 ? Theme.warning : Theme.ink

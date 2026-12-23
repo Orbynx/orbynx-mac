@@ -42,7 +42,7 @@ struct SelectionBar: View {
             Button { showsNotice = true } label: {
                 Label("Download", systemImage: "arrow.down")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.inkOnWhite)
                     .padding(.horizontal, 17)
                     .frame(height: 34)
                     .background(Capsule().fill(.white))
@@ -106,7 +106,7 @@ struct DownloadLocationMenu: View {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 13)
             .frame(height: 34)
-            .background(Capsule().fill(hovering ? Theme.subtleSurface : Theme.canvas))
+            .background(Capsule().fill(hovering ? Theme.subtleSurface : Theme.surface))
             .overlay(Capsule().strokeBorder(Theme.hairline))
             .contentShape(Capsule())
         }

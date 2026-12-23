@@ -113,7 +113,7 @@ private struct StepButton: View {
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 28, height: 28)
-                .background(Circle().fill(hovering && isEnabled ? Theme.subtleSurface : Theme.canvas))
+                .background(Circle().fill(hovering && isEnabled ? Theme.subtleSurface : Theme.surface))
                 .overlay(Circle().strokeBorder(Theme.hairline))
                 .contentShape(Circle())
         }

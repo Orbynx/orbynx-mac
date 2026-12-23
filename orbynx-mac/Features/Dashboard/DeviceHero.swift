@@ -40,7 +40,7 @@ struct DeviceHero: View {
             .overlay(shape.strokeBorder(LinearGradient(
                 colors: [.white.opacity(0.28), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom
             )))
-            .shadow(color: Theme.primary.opacity(0.18), radius: 20, y: 12)
+            .shadow(color: Theme.primary.opacity(Theme.isDark ? 0.14 : 0.18), radius: Theme.isDark ? 30 : 20, y: 12)
     }
 
     private var title: some View {
@@ -162,7 +162,7 @@ private struct HeroButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(isProminent ? Theme.ink : .white)
+                .foregroundStyle(isProminent ? Theme.inkOnWhite : .white)
                 .padding(.horizontal, 15)
                 .frame(height: 34)
                 .background(Capsule().fill(.white.opacity(isProminent ? (hovering ? 1 : 0.94) : (hovering ? 0.24 : 0.14))))

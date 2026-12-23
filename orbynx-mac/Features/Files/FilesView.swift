@@ -121,7 +121,7 @@ private struct RoundButton: View {
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 30, height: 30)
-                .background(Circle().fill(Theme.canvas).shadow(color: Theme.ink.opacity(hovering && isEnabled ? 0.14 : 0.06), radius: 4, y: 1))
+                .background(Circle().fill(Theme.surface).shadow(color: Theme.shadow(hovering && isEnabled ? 0.14 : 0.06), radius: 4, y: 1))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
