@@ -1,15 +1,5 @@
 import Foundation
 
-/// What a device says about itself. Untrusted until validated.
-nonisolated struct DeviceDescription: Codable, Equatable, Sendable {
-    var id: String
-    var name: String
-    var model: String
-    var os: String
-    /// `phone` or `tablet` from Android, `computer` from a Mac.
-    var kind: String
-}
-
 /// A message inside a `SecureChannel`: type (1 byte) || JSON body, empty for
 /// most types. Shared contract with Android.
 ///
