@@ -6,9 +6,9 @@ Orbynx securely links a user's own devices and lets them talk directly over the 
 
 ## 1. Current state and next task
 
-**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While the app is open, the phone announces itself, so a linked Mac can show that it is nearby. See §8 for what is tested and what is not.
+**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While the app is open, the phone announces itself and answers its linked Macs. See §8 for what is tested and what is not.
 
-**Mac, already built:** its side of the same. Neither app can reconnect to a linked device yet.
+**Mac, already built:** its side of the same. It connects to a linked phone by itself and keeps an encrypted session open.
 
 Build in this order. Finish and test each step before starting the next.
 
@@ -16,7 +16,7 @@ Build in this order. Finish and test each step before starting the next.
 2. **Device identity (done).** Generate, protect and reload the long-term X25519 key.
 3. **Noise handshake (done).**
 4. **Pairing (done).** Device details, user approval on both sides, storing the trusted Mac. The steps were in `docs/noise-pairing-plan.md`.
-5. **Next: reconnect** with the stored identity, and **revoke**.
+5. **Reconnect** with the stored identity, and **revoke**. The steps are in `../orbynx-mac/docs/reconnect-plan.md`. Steps 1 to 4 (messages, the phone answers, the Mac connects, screens) are done. **Step 5** (a real phone) has started: §8 says what is left.
 
 **The Mac finds the phone, never the other way round** (decided by the user on 2026-12-23). Don't add a search for Macs here.
 
@@ -116,6 +116,14 @@ How the Mac behaves today:
 
 The Noise session replaces the HKDF pairing secret of earlier versions. The protocol (`Noise_XK_25519_ChaChaPoly_BLAKE2s`), the message types and their order are in `../orbynx-mac/AGENTS.md`, under "Contract Android must match (secure channel)" and "Exchange invariants". Here, `SecureChannel`, `PeerMessage` and `PairingService` implement them. Keep the vectors in `PeerMessageTest` equal to the Mac's `PeerMessageTests`.
 
+Types `01` to `06` are for pairing, `10` to `13` for a session with a linked Mac. Each group is refused in the other place.
+
+A session with a linked Mac (`MacSessions`):
+- The Mac connects to the announced port (§4.6) as the Noise initiator, with the phone's pinned key. The phone is the responder.
+- The Mac sends `hello`. The phone answers `hello`, or `notLinked` if the proven key is not stored, and then closes. The `hello` id must be the one stored with that key.
+- The Mac sends `ping` every 10 seconds and the phone answers `pong`. Each side ends the session after 25 seconds without a message.
+- `notLinked` may also come later, when a user removes the other device. The receiver keeps its entry until its own user removes it.
+
 ### 4.5 What the phone reports about itself
 
 `ThisPhone` makes these. The Mac rejects the pairing if any is invalid, and `DeviceDescription.isValid` holds the Mac to the same rules:
@@ -136,8 +144,8 @@ They travel as JSON in the `<device>` object of §4.4.
 
 - mDNS service type `_orbynx._tcp`, in the `local` domain, with no TXT record.
 - The name is the first 16 characters of this phone's fingerprint. Vector: 32 zero bytes give `66687aadf862bd77`. The system adds ` (2)` if the name is taken, and the Mac accepts that.
-- The announced port must accept TCP connections: the Mac connects every 20 seconds to check that the phone is really there. Close them at once, and read nothing.
-- A visitor is unknown. Reconnecting must run the Noise handshake on this port before it trusts anyone.
+- The announced port must accept TCP connections: the Mac connects as soon as it finds the phone, and keeps the session open (§4.4). A visitor that sends nothing is closed quietly.
+- A visitor is unknown until the Noise handshake proves its key (§4.4).
 
 ## 5. Project facts
 
@@ -166,7 +174,7 @@ app/src/main/java/com/orbynx/orbynx_android/
   app/            OrbynxApplication (creates the services), MainActivity, MainViewModel, splash, themes screen
   security/       DeviceIdentity, DeviceIdentityManager, KeystoreStorage
   pairing/        PairingPayload, PairingSessionValidator, PairingService, ScanScreen, CameraScanner
-  devices/        TrustedMac, ThisPhone, PhoneAnnouncer, DeviceDatabase, DeviceStorageError, DeviceStorageManager, DevicesScreen
+  devices/        TrustedMac, ThisPhone, PhoneAnnouncer, MacSessions, DeviceDatabase, DeviceStorageError, DeviceStorageManager, DevicesScreen, MacScreen
   communication/  SecureChannel, PeerMessage
   shared/         TCPConnection, MessageFrame, NetworkError, LocalNetwork, theme, common UI
 app/src/test/          unit tests, same folders
@@ -248,20 +256,30 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - It listens to the Mac while the user compares, so a decline, expiry or lost connection shows at once.
   - Saving the Mac and sending `PairStored` belong together: leaving the screen does not stop it in between.
   - `Linked` means that the Mac hung up normally after `PairStored`. Any other ending is `NotFinished`: this phone has the Mac, the Mac may not have this phone, and a new code repairs it.
-- `SecureChannel` (behind `MessageChannel`): the Noise handshake as initiator, then `send` and `receive` a `PeerMessage` on a `TCPConnection`. Any error closes it, and so does cancelling a call: Noise can't continue after a lost message. A finished handshake proves the Mac's key, it does not make the Mac trusted.
+- `SecureChannel` (behind `MessageChannel`): the Noise handshake, `initiate` for pairing and `respond` for a session, then `send` and `receive` a `PeerMessage` on a `TCPConnection`. Any error closes it, and so does cancelling a call: Noise can't continue after a lost message. A finished handshake proves the Mac's key, it does not make the Mac trusted.
 - `PeerMessage`: the messages and their encoding. `DeviceDescription` is untrusted: decoding checks only its shape.
-- `TCPConnection`: frames over a socket. Cancelling or timing out closes it. Reads are not buffered, so nothing can be read after a close.
-- `DeviceStorageManager`: the only code that uses the database. `devices` are the Macs approved on both devices, with their pinned key (table `trusted_macs`). `checkCanTrust`, `trust`, `revoke`. A known id with another key throws `IdentityChanged`, and a known key under another id throws `IdentityInUse`. The check and the write are one transaction. Linking again with the same id and key updates only the name, model and system. Only `PairingService` calls `trust`.
-- `PhoneAnnouncer`: `run()` announces this phone while a Mac is linked, until cancelled (§4.6). `MainActivity` runs it, through `MainViewModel.announcing`, while the app is on screen and for 5 seconds after, so turning the phone does not interrupt it. In the background the phone is offline for the Mac. Close the port to end a pending `accept`: it ignores cancellation, and waiting for it hangs.
+- `TCPConnection`: frames over a socket that either side opened. Cancelling or timing out closes it. Reads are not buffered, so nothing can be read after a close.
+- `DeviceStorageManager`: the only code that uses the database. `devices` are the Macs approved on both devices, with their pinned key (table `trusted_macs`). `checkCanTrust`, `trust`, `find`, `describe`, `revoke`. `describe` updates the name, model and system, and never adds a Mac. A known id with another key throws `IdentityChanged`, and a known key under another id throws `IdentityInUse`. The check and the write are one transaction. Linking again with the same id and key updates only the name, model and system. Only `PairingService` calls `trust`.
+- `PhoneAnnouncer`: `run()` announces this phone while a Mac is linked, until cancelled (§4.6). `MainActivity` runs it, through `MainViewModel.announcing`, while the app is on screen and for 5 seconds after, so turning the phone does not interrupt it. In the background the phone is offline for the Mac. Close the port to end a pending `accept`: it ignores cancellation, and waiting for it hangs. It hands each visitor to `MacSessions.answer`, closes it afterwards, and ends all of them when the announcement ends.
+- `MacSessions`: the open sessions with linked Macs. `answer(visitor)` runs one from the handshake to its end, `connected` has the ids of the connected Macs, and `unlink(id)` removes a Mac. Invariants:
+  - Always remove a Mac with `unlink`, not `revoke`. It tells the Mac first, because deleting the last Mac ends every session.
+  - A session is registered before the Mac's details are saved, so a Mac that is being removed never keeps one.
+  - Read `hello` before answering `notLinked`: closing with unread data can destroy the answer on its way.
+  - One session for each Mac: a new one replaces the old one. At most four visitors that have not proven a linked key are heard at once.
+- `MacScreen`: the page of one linked Mac, opened by tapping its card (`Route.Mac`). It shows what is stored about the Mac. It and the Mac's card show Connected while `MacSessions.connected` has the Mac, otherwise Linked. Features for one Mac go here.
 - `ThisPhone`: what Macs are told about this phone. The id is random and kept in preferences.
 - `KeystoreStorage`: secrets in `noBackupFilesDir`, encrypted with a Keystore AES key. It never overwrites a secret.
 
-**Tested:** unit tests (payload, validator, messages, framing, TCP, pairing) and device tests (Keystore, X25519, Room and its migrations, Noise) on an Android 17 emulator.
+**Tested:** unit tests (payload, validator, messages, framing, TCP, pairing, sessions) and device tests (Keystore, X25519, Room and its migrations, Noise, sessions) on an Android 17 emulator.
 **Checked on 2026-12-23:** the app on the emulator, with its real screens, paired with the real Mac code over TCP: the Mac approving first and last, the Mac declining, linking again, and removing the Mac. The code came from adb, not the camera.
 **Confirmed by the user on 2026-12-23:** linking a real phone (CPH2603, Android 15) with the running Mac app, with the Mac on the phone's hotspot.
 **Release build, checked on 2026-12-23 on the emulator:** it opens, keeps the phone's identity, opens the scanner, and pairs with the real Mac code (linked, declined, still linked after a restart). The QR code was a picture read by ML Kit in a test copy of the build, not the camera.
 **Announcing, checked on 2026-12-23:** the real phone (Android 15), locked and with the Mac on its hotspot, was found and reached by the Mac, using a test that ran the announcer. On the emulator, the app announced only while a Mac was linked and the app was open, and turning it did not interrupt that. Not tested: opening the app itself on the real phone.
-**Not tested yet:** the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
+**Mac page, checked on 2026-12-23 on the emulator** with a made-up Mac in the database: the card opens it, and Back and the system's back key return to the list.
+**Sessions, checked on 2026-12-23:** the Mac's code linked with the app on the emulator, then reconnected to it: the new name was stored, pings were answered, another key got `notLinked`, a wrong id and a wrong phone key were refused, and removing the Mac on the phone ended the session with `notLinked`. The port was forwarded by adb, so mDNS was not part of it.
+**Reconnecting, checked on 2026-12-23 with the emulator:** the Mac's own connecting code found the app with Bonjour, connected by itself and stayed connected for 35 seconds. Leaving the app ended the session and opening it connected again. Removing on either side told the other. The phone showed Connected and Linked at the right times. A relay on the Mac carried the connection, because the emulator is not on the local network.
+**Real phone, checked on 2026-12-23** (CPH2603, Android 15, with the Mac on its hotspot, a debug build and the running Mac app): the Mac connected by itself and the phone showed Connected. Leaving the app or killing it ended the session, and opening it connected again within 5 seconds. Switching away for 1 to 3 seconds kept the session. When the screen turns off, the phone goes offline, as decided.
+**Not tested yet:** removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
 
 **Decisions**
 - **2026-12-23: The phone announces itself and never looks for Macs**, with Android's own `NsdManager`. *Reason:* the user wants the phone to be reached from the Mac. No new dependency is needed.

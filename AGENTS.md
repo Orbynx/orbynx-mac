@@ -229,7 +229,7 @@ No architecture, language, library, or implementation strategy is mandatory unle
 
 Read this section before you change a module. Update it in the same change whenever a module gains, loses or changes a responsibility or a cross-platform contract.
 
-**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac also finds linked devices with Bonjour and shows which are nearby. A phone announces itself while Orbynx is open on it (`docs/device-discovery-plan.md`). Next is reconnecting to a linked phone, for both apps together.
+**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx is open on both. Clicking a device opens its page, where it can be removed. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
 
 `docs/orbynx-android-AGENTS.md` is a copy of `../orbynx-android/AGENTS.md`, which is the one to edit. Copy it here again after changing it.
 
@@ -273,10 +273,7 @@ Invariants:
 - `getPrivateKeyBytes()` returns the raw private key, for the Noise library only. Never log, store or send it. `noiseIdentity()` fails unless the library derives the same public key as CryptoKit.
 - The data-protection keychain needs the `keychain-access-groups` entitlement (`orbynx-mac.entitlements`). Without it, `SecItem*` calls fail with -34018.
 
-Not implemented yet:
-- Encrypted sessions after pairing (reconnecting). Pairing already runs over `SecureChannel`.
-
-The trusted-device store, revocation and changed-identity detection are in Devices (`TrustedDeviceStore`).
+Sessions after pairing are in Devices (`DeviceSession`). The trusted-device store, revocation and changed-identity detection are in Devices (`TrustedDeviceStore`).
 
 ### Pairing (`orbynx-mac/Features/Pairing/`)
 
@@ -354,7 +351,6 @@ Exchange invariants:
 
 Not implemented yet:
 - The QR host is the Mac's first active IPv4 address (`LocalNetworkAddress`). Pairing does not use discovery.
-- Reconnecting to a linked phone.
 
 ### Devices (`orbynx-mac/Features/Devices/`)
 
@@ -366,10 +362,13 @@ Not implemented yet:
 | `TrustedDeviceStoreError.swift` | Store errors. |
 | `ThisMac.swift` | `DeviceDescription.thisMac()`: what phones are told about this Mac. The id is random, kept in user defaults under `orbynx.installation-id`. |
 | `LinkedDevice.swift` | Read-only UI snapshot of a trusted device, plus its live status and when it was last seen. |
-| `DeviceDiscovery.swift` | Finds linked devices with Bonjour and checks that they answer (`@Observable`, MainActor). The **only** source of a device's status. |
+| `DeviceDiscovery.swift` | Finds where linked phones are with Bonjour (`@Observable`, MainActor): `endpoints(of:)`. |
+| `DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `unlink`. |
+| `DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status, and `unlink` is how the UI removes a device. |
+| `DeviceView.swift` | The page of one linked device, opened from its card: name, model, OS, kind, status, last seen and last connected, linked date, id and full fingerprint. Takes a `LinkedDevice` from the live list, so its status stays current. Features for one device go here. |
 | `DevicesView.swift` | Home screen: device cards with status and fingerprint, empty state, storage and local-network notices, and the Link New Device button. |
 
-`RootView` opens the store with `TrustedDeviceStore.openDefault()`, builds `PairingService` and `DeviceDiscovery` on it, and passes `discovery.devices` to `DevicesView`.
+`RootView` opens the store with `TrustedDeviceStore.openDefault()`, builds `PairingService`, `DeviceDiscovery` and `DeviceConnections` on it, and passes `connections.devices` to `DevicesView` and `DeviceView`.
 
 Store invariants:
 - Views get `LinkedDevice` value snapshots, never `TrustedDevice` objects, so UI code cannot change a pinned identity. `devices` (most recently paired first) is reloaded after every write.
@@ -381,17 +380,23 @@ Store invariants:
 - Tests use `makeContainer(inMemory: true)` or a temporary `url`, and inject `now`.
 
 Discovery invariants:
-- A status is a hint, never trust. Anyone can advertise a linked device's name, so nothing but the text on screen may depend on it. It is not stored, and `recordConnection` is only for a proven connection.
-- `reachable` means that Bonjour lists the device **and** it accepted a TCP connection in the last check. Bonjour alone is not enough: a device that vanished without a goodbye stays listed.
-- A check runs every 20 s. Two missed answers in a row, or a goodbye, make the device `offline`.
+- Being listed is a hint, never trust. Anyone can advertise a linked device's name; the handshake proves who answers.
 - Names of devices that are not linked are ignored and never contacted. At most 4 services with one name are.
-- `run()` follows the store and does nothing while no device is linked, so macOS does not ask for network access before it is needed. Outside `run()`, call `updateChecks()` after the store changed.
+- `run()` follows the store and does nothing while no device is linked, so macOS does not ask for network access before it is needed.
 - This Mac never announces itself. Phones do not look for Macs.
-- Unit tests use `servicesChanged(to:)` and a fake `answers`, never real Bonjour.
+- Unit tests use `servicesChanged(to:)`, never real Bonjour.
+
+Connection invariants:
+- `connected` means that a session is open: the phone proved the pinned key, and its id and kind match the stored ones. `connecting` is shown only for the first attempt after a phone appeared. `removed` means that the phone sent `notLinked`.
+- `hello` goes to one channel only, the first with a finished handshake. The phone keeps one session for each Mac, so a second greeting would end the first.
+- An open session outlives its Bonjour entry. It ends when the phone closes it, after 25 s of silence, or when `run()` is cancelled.
+- After a failure the next try is 20 s later, after a session that worked 1 s later, and at once when the endpoints change. After `notLinked` there is no next try until the endpoints change or `linked(_:)` is called, which `RootView` does after pairing.
+- Always remove a device with `DeviceConnections.unlink`, not `TrustedDeviceStore.revoke`: it tells the phone. It never cancels a running attempt, so that one can tell the phone too.
+- Only `recordConnection` changes a stored name, model or system, and it validates them. It never changes the kind or the key.
+- Tests use `FakePhone`, which answers with the real Noise library over loopback.
 
 Not implemented yet:
-- `connected` is never set, because nothing opens an encrypted session after pairing.
-- No UI to revoke or rename a device. The store already supports revoking. Until then, a phone whose key changed under the same id cannot be linked again.
+- Renaming a device.
 
 ### Appearance (`orbynx-mac/Features/Appearance/`)
 
@@ -403,7 +408,7 @@ Not implemented yet:
 
 | File | Responsibility |
 |---|---|
-| `RootView.swift` | Splash, then routes between Devices and Link New Device. Owns the single `PairingService`, `PairingListener` and `DeviceDiscovery`, which runs while the window is open. The header shows this Mac's identity fingerprint and the Themes button (⇧⌘T), which opens the theme gallery. |
+| `RootView.swift` | Splash, then routes between Devices, one device's page and Link New Device. Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery` and `DeviceConnections`. The last two run while the window is open. The header shows this Mac's identity fingerprint and the Themes button (⇧⌘T), which opens the theme gallery. |
 | `SplashView.swift` | The launch animation (shortened when Reduce Motion is on). |
 
 ### Shared (`orbynx-mac/Shared/`)
@@ -456,8 +461,13 @@ Contract Android must match (secure channel):
 | `04` | `pairAccept` | Mac → phone | none |
 | `05` | `pairStored` | phone → Mac | none |
 | `06` | `pairReject` | either way | `{"reason": "declined" \| "expired" \| "refused"}` |
+| `10` | `hello` | both, once | `<device>` |
+| `11` | `ping` | Mac → phone | none |
+| `12` | `pong` | phone → Mac | none |
+| `13` | `notLinked` | either way | none |
 
 - `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
+- `01` to `06` are for pairing, `10` to `13` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
 - Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
 
 Secure channel invariants:
@@ -501,6 +511,7 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-22: The QR code carries the Mac's long-term key, as payload version 2.** *Rationale:* Noise XK needs the Mac's key before connecting, and it proves which Mac the phone reached. Android reads version 2 since 2026-12-23.
 - **2026-12-22: A session is valid only while `expiry_time - current_time > 0`, with no tolerance.** `exp` is Unix time (UTC), so time zones don't matter. The Mac's clock decides, and is checked again just before storing.
 - **2026-12-22: The same phone may link again if its id and key are unchanged.** *Rationale:* it repairs a pairing that only one side still has. A changed key is still refused.
-- **2026-12-23: The Mac finds phones with Bonjour, and a phone counts as nearby only while it also accepts a connection.** *Rationale:* Bonjour is built into both platforms and needs no server. Services whose owner had vanished stayed listed in a test on this Mac, so being listed is not enough. The user decided that phones do not look for Macs, so the Mac does not announce itself.
+- _The connection check was replaced by the session, see below._ **2026-12-23: The Mac finds phones with Bonjour, and a phone counts as nearby only while it also accepts a connection.** *Rationale:* Bonjour is built into both platforms and needs no server. Services whose owner had vanished stayed listed in a test on this Mac, so being listed is not enough. The user decided that phones do not look for Macs, so the Mac does not announce itself.
+- **2026-12-23: The Mac connects to a linked phone by itself and keeps one encrypted session open.** The phone answers and never connects. A device that is removed on one side stays listed on the other until its own user removes it. *Rationale:* the user already linked the phone, so a Connect button would only add a step, and nothing disappears without the user knowing why. All five decisions are in `docs/reconnect-plan.md`.
 - **2026-12-23: The Bonjour name is the first 16 characters of the identity fingerprint.** *Rationale:* a linked device is recognized without connecting to strangers. Known limit: people on the same network can recognize the device again later.
 - **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.
