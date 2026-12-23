@@ -20,6 +20,15 @@ enum Theme {
         LinearGradient(colors: [palette.wash, palette.wash.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// The dashboard's hero. It starts with the darker color, so white text on
+    /// the left is easy to read in every palette.
+    static var hero: AnyShapeStyle {
+        AnyShapeStyle(LinearGradient(
+            colors: [palette.secondary.mix(with: .black, by: 0.12), palette.primary.mix(with: .black, by: 0.12)],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        ))
+    }
+
     // MARK: Neutrals and status (the same in every theme)
 
     static let canvas = Color.white
