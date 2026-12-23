@@ -45,7 +45,7 @@ nonisolated final class SecureChannel: Sendable {
         session = try NoiseSession(handshake: handshake)
     }
 
-    /// The Mac's side of the handshake with a phone that connected.
+    /// Answers a device that connected. In pairing, it is the Mac's side.
     static func respond(
         on connection: TCPConnection, identity: OrbynxNoise.DeviceIdentity, timeout: Duration = .seconds(10)
     ) async throws(SecureChannelError) -> SecureChannel {
@@ -54,7 +54,8 @@ nonisolated final class SecureChannel: Sendable {
         }
     }
 
-    /// The phone's side. Tests use it now, reconnecting will use it later.
+    /// Connects to the device that holds `remotePublicKey`. The Mac opens
+    /// sessions with linked phones this way. In pairing, it is the phone's side.
     static func initiate(
         on connection: TCPConnection, identity: OrbynxNoise.DeviceIdentity, remotePublicKey: Data
     ) async throws(SecureChannelError) -> SecureChannel {

@@ -70,6 +70,12 @@ final class TrustedDeviceStore {
         try record(id: deviceId).map(snapshot)
     }
 
+    /// The key pinned when the device was linked.
+    func publicKey(of deviceId: String) throws(TrustedDeviceStoreError) -> Data {
+        guard let device = try record(id: deviceId) else { throw .deviceNotFound(deviceId: deviceId) }
+        return device.publicKey
+    }
+
     /// Checks a connecting device against the identity it was paired with.
     ///
     /// - Throws: `deviceNotFound` if the device is not trusted, and
@@ -141,9 +147,17 @@ final class TrustedDeviceStore {
         return snapshot(device)
     }
 
-    /// Records a successful, authenticated connection.
-    func recordConnection(deviceId: String) throws(TrustedDeviceStoreError) {
+    /// Records that the device was connected just now. It must have proven its
+    /// pinned key.
+    ///
+    /// - Parameter details: what the device says about itself now, if it did.
+    func recordConnection(deviceId: String, details: DeviceDetails? = nil) throws(TrustedDeviceStoreError) {
         guard let device = try record(id: deviceId) else { throw .deviceNotFound(deviceId: deviceId) }
+        if let details = try details?.validated() {
+            device.name = details.name
+            device.model = details.model
+            device.operatingSystem = details.operatingSystem
+        }
         device.lastConnectedAt = now()
         try save()
     }

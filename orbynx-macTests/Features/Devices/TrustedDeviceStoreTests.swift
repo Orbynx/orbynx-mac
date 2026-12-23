@@ -219,6 +219,24 @@ struct TrustedDeviceStoreTests {
         }
     }
 
+    @Test func aConnectionUpdatesOnlyWhatTheDeviceSaysAboutItself() throws {
+        let store = try makeStore()
+        let key = Self.newKey()
+        let before = try add(store, id: "android-1", key: key)
+        clock.now += 60
+        try store.recordConnection(deviceId: "android-1", details: .init(name: " New ", model: "M2", operatingSystem: "Android 18", kind: .tablet))
+        let after = try #require(try store.device(id: "android-1"))
+        #expect([after.name, after.model, after.platform] == ["New", "M2", "Android 18"])
+        #expect(after.kind == before.kind && after.pairedAt == before.pairedAt && after.fingerprint == before.fingerprint)
+        #expect(try store.publicKey(of: "android-1") == key)
+
+        #expect(throws: TrustedDeviceStoreError.invalidField("name")) {
+            try store.recordConnection(deviceId: "android-1", details: .init(name: "", model: "M", operatingSystem: "A", kind: .phone))
+        }
+        #expect(try store.device(id: "android-1")?.name == "New")
+        #expect(throws: TrustedDeviceStoreError.deviceNotFound(deviceId: "android-2")) { try store.publicKey(of: "android-2") }
+    }
+
     @Test func revokedDeviceIsGoneAndMustPairAgain() throws {
         let store = try makeStore()
         let key = Self.newKey()

@@ -2,7 +2,7 @@ import Foundation
 
 /// A device shown in the device list: a read-only snapshot of a
 /// `TrustedDevice` record, built by `TrustedDeviceStore`, plus the live status
-/// that `DeviceDiscovery` fills in. The fields follow AGENTS.md §8.
+/// that `DeviceConnections` fills in. The fields follow AGENTS.md §8.
 nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
     /// The raw values are stored in `TrustedDevice`, so never rename one.
     nonisolated enum Kind: String, Sendable {
@@ -25,11 +25,13 @@ nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
     }
 
     nonisolated enum Status: Equatable, Sendable {
-        /// An encrypted session is open. Not used until reconnecting is built.
+        /// An encrypted session is open: the device proved its identity.
         case connected
-        /// On this network and answering. A hint: only a handshake proves who it is.
-        case reachable
+        /// It just appeared on this network, and this Mac is connecting to it.
+        case connecting
         case offline
+        /// Its user removed this Mac there. It must be linked again.
+        case removed
     }
 
     let id: String
@@ -47,7 +49,7 @@ nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
 
     /// When the device was last known to be there, for display.
     var lastSeenText: String {
-        guard status == .offline, let lastSeenAt else { return "Now" }
+        guard status == .offline || status == .removed, let lastSeenAt else { return "Now" }
         return lastSeenAt.formatted(.relative(presentation: .named))
     }
 

@@ -137,7 +137,7 @@ private struct InfoRow: View {
             id: "6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b", name: "Pixel 9 Pro", model: "Google Pixel 9 Pro",
             platform: "Android 16", kind: .phone,
             fingerprint: "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925",
-            pairedAt: .now, lastConnectedAt: nil, status: .reachable
+            pairedAt: .now, lastConnectedAt: nil, status: .connected
         ),
         onClose: {}
     )

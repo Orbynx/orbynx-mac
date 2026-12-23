@@ -79,10 +79,10 @@ struct DevicesView: View {
     }
 
     private var summary: some View {
-        let nearby = devices.filter { $0.status != .offline }.count
+        let connected = devices.count { $0.status == .connected }
         return HStack(spacing: 8) {
             SummaryChip(text: "\(devices.count) linked", color: Theme.primary)
-            SummaryChip(text: "\(nearby) nearby", color: Theme.success)
+            SummaryChip(text: "\(connected) connected", color: Theme.success)
         }
     }
 }
@@ -216,16 +216,18 @@ struct StatusPill: View {
     private var title: String {
         switch status {
         case .connected: "Connected"
-        case .reachable: "Nearby"
+        case .connecting: "Connecting"
         case .offline: "Offline"
+        case .removed: "Removed on phone"
         }
     }
 
     private var color: Color {
         switch status {
         case .connected: Theme.success
-        case .reachable: Theme.primary
+        case .connecting: Theme.primary
         case .offline: Theme.tertiaryInk
+        case .removed: Theme.warning
         }
     }
 }

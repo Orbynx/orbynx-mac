@@ -17,15 +17,16 @@ struct RootView: View {
     @State private var pairing: PairingService?
     /// Runs only while the Link New Device screen is open.
     @State private var pairingListener: PairingListener?
-    /// Runs while the window is open, once a device is linked.
+    /// Both run while the window is open, once a device is linked.
     @State private var discovery: DeviceDiscovery?
+    @State private var connections: DeviceConnections?
     @State private var storageError: String?
     @State private var route = Route.devices
     @State private var showSplash = true
     @State private var thisMacFingerprint: String?
     @State private var showThemes = false
 
-    private var devices: [LinkedDevice] { discovery?.devices ?? deviceStore?.devices ?? [] }
+    private var devices: [LinkedDevice] { connections?.devices ?? deviceStore?.devices ?? [] }
 
     var body: some View {
         ZStack {
@@ -51,7 +52,10 @@ struct RootView: View {
                         case .device(let id):
                             // From the live list, so the status stays current.
                             if let device = devices.first(where: { $0.id == id }) {
-                                DeviceView(device: device) { navigate(to: .devices) }
+                                DeviceView(
+                                    device: device,
+                                    onClose: { navigate(to: .devices) }
+                                )
                                     .transition(.asymmetric(
                                         insertion: .opacity.combined(with: .offset(x: 60)),
                                         removal: .opacity.combined(with: .offset(x: 60))
@@ -91,7 +95,14 @@ struct RootView: View {
         }
         .task {
             openServices()
-            await discovery?.run()
+            guard let discovery, let connections else { return }
+            async let search: Void = discovery.run()
+            await connections.run()
+            await search
+        }
+        .onChange(of: pairing?.currentSession?.state) { _, state in
+            guard state == .paired, let id = pairing?.currentSession?.remoteDeviceId else { return }
+            connections?.linked(id)
         }
     }
 
@@ -110,10 +121,16 @@ struct RootView: View {
             let identity = try identities.loadOrCreateIdentity()
             thisMacFingerprint = identity.fingerprint
             let service = PairingService(deviceStore: store, localPublicKey: identity.publicKeyData)
-            let exchange = PairingExchange(service: service, identity: try identities.noiseIdentity(), thisMac: .thisMac())
+            let noiseIdentity = try identities.noiseIdentity()
+            let thisMac = DeviceDescription.thisMac()
+            let exchange = PairingExchange(service: service, identity: noiseIdentity, thisMac: thisMac)
             pairingListener = PairingListener(handle: exchange.run)
             pairing = service
-            discovery = DeviceDiscovery(store: store)
+            let discovery = DeviceDiscovery(store: store)
+            self.discovery = discovery
+            connections = DeviceConnections(store: store, thisMac: thisMac, endpoints: discovery.endpoints) { publicKey, endpoint in
+                try await .initiate(on: TCPConnection(to: endpoint), identity: noiseIdentity, remotePublicKey: publicKey)
+            }
             storageError = nil
         } catch {
             storageError = error.localizedDescription

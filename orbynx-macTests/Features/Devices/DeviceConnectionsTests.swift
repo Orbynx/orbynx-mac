@@ -1,0 +1,292 @@
+import Foundation
+import Network
+import Observation
+import OrbynxNoise
+import Testing
+@testable import orbynx_mac
+
+/// Connecting to simulated phones. The test says what Bonjour lists.
+@Suite("DeviceConnections", .timeLimit(.minutes(1)))
+final class DeviceConnectionsTests {
+    @Observable final class Bonjour {
+        var listed: [String: Set<NWEndpoint>] = [:]
+    }
+
+    private let bonjour = Bonjour()
+    private let clock = TestClock()
+    private let store: TrustedDeviceStore
+    private let connections: DeviceConnections
+    private let running: Task<Void, Never>
+    /// Endpoints this Mac tried, in order.
+    private let tried = Tried()
+    final class Tried { var endpoints: [NWEndpoint] = [] }
+
+    init() throws {
+        let (bonjour, tried, clock) = (bonjour, tried, clock)
+        store = try TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true), now: { clock.now() })
+        let identity = try OrbynxNoise.DeviceIdentity.generate(config: defaultNoiseConfig())
+        let connections = DeviceConnections(
+            store: store, thisMac: DeviceSessionTests.mac, retryDelay: .milliseconds(100),
+            endpoints: { bonjour.listed[$0.id] ?? [] }
+        ) { publicKey, endpoint in
+            tried.endpoints.append(endpoint)
+            return try await .initiate(on: TCPConnection(to: endpoint), identity: identity, remotePublicKey: publicKey)
+        }
+        self.connections = connections
+        running = Task { await connections.run() }
+    }
+
+    isolated deinit { running.cancel() }
+
+    private func status(_ id: String = "phone-1") -> LinkedDevice.Status? {
+        connections.devices.first { $0.id == id }?.status
+    }
+
+    /// A linked phone that is on the network.
+    private func linkedPhone(_ id: String = "phone-1") async throws -> FakePhone {
+        let phone = try await FakePhone(id: id)
+        try phone.link(in: store)
+        bonjour.listed[id] = [phone.endpoint]
+        return phone
+    }
+
+    private func connectedPhone(_ id: String = "phone-1") async throws -> FakePhone {
+        let phone = try await linkedPhone(id)
+        try await eventually("connected") { status(id) == .connected && phone.session != nil }
+        return phone
+    }
+
+    /// Long enough for several attempts.
+    private func waitForRetries() async throws { try await Task.sleep(for: .milliseconds(400)) }
+
+    // MARK: - Connecting
+
+    @Test func connectsAsSoonAsThePhoneAppears() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        try phone.link(in: store, name: "Old name")
+        try await waitForRetries()
+        #expect(status() == .offline)
+        #expect(tried.endpoints.isEmpty)
+
+        phone.isSlow = true
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        try await eventually("connecting") { status() == .connecting && !phone.received.isEmpty }
+        #expect(store.devices.first?.lastConnectedAt == nil)
+        phone.isSlow = false
+        try await eventually("connected") { status() == .connected }
+        #expect(store.devices.first?.name == "Pixel 9")
+        #expect(store.devices.first?.lastConnectedAt == clock.now())
+    }
+
+    @Test func aPhoneLinkedWhileItIsListedConnects() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(tried.endpoints.isEmpty, "strangers are never contacted")
+        try phone.link(in: store)
+        try await eventually("connected") { status() == .connected }
+    }
+
+    /// Someone else announces the phone's name.
+    @Test func anImpostorNeverGetsASession() async throws {
+        let phone = try await FakePhone()
+        let impostor = try await FakePhone()
+        defer { phone.stop(); impostor.stop() }
+        try phone.link(in: store)
+        bonjour.listed["phone-1"] = [impostor.endpoint]
+        try await eventually("several attempts") { tried.endpoints.count >= 3 }
+        #expect(status() == .offline)
+        #expect(impostor.handshakes == 0)
+        #expect(store.devices.first?.lastConnectedAt == nil)
+
+        bonjour.listed["phone-1"] = [impostor.endpoint, phone.endpoint]
+        try await eventually("the real one connects") { status() == .connected }
+        #expect(phone.session != nil)
+    }
+
+    @Test func aPhoneThatCannotBeReachedIsTriedAgain() async throws {
+        let phone = try await FakePhone()
+        phone.stop()
+        try phone.link(in: store)
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        try await eventually("several attempts") { tried.endpoints.count >= 3 }
+        #expect(status() == .offline, "connecting is shown for the first attempt only")
+        bonjour.listed = [:]
+        try await Task.sleep(for: .milliseconds(50))
+        let count = tried.endpoints.count
+        try await waitForRetries()
+        #expect(tried.endpoints.count == count, "a goodbye ends the attempts")
+    }
+
+    /// The phone keeps one session for each Mac: greeting it twice would end the first.
+    @Test func twoWaysToOnePhoneGiveOneSession() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        try phone.link(in: store)
+        guard case .hostPort(_, let port) = phone.endpoint else { return }
+        for _ in 0..<10 {
+            bonjour.listed["phone-1"] = [phone.endpoint, .hostPort(host: "localhost", port: port)]
+            try await eventually("connected") { status() == .connected && phone.session != nil }
+            let greetings = phone.received.count
+            try await Task.sleep(for: .milliseconds(30))
+            #expect(status() == .connected)
+            #expect(phone.received.count == greetings, "one greeting")
+            bonjour.listed = [:]
+            phone.session?.close()
+            try await eventually("offline") { status() == .offline }
+        }
+        #expect(phone.received.count == 10)
+    }
+
+    @Test func eachPhoneHasItsOwnSession() async throws {
+        let first = try await connectedPhone("phone-1")
+        let second = try await connectedPhone("phone-2")
+        defer { first.stop(); second.stop() }
+        first.stop()
+        try await eventually("one left") { status("phone-1") == .offline }
+        #expect(status("phone-2") == .connected)
+    }
+
+    // MARK: - While connected
+
+    @Test func theSessionOutlivesItsBonjourEntry() async throws {
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        bonjour.listed = [:]
+        try await waitForRetries()
+        #expect(status() == .connected)
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        try await waitForRetries()
+        #expect(phone.handshakes == 1)
+    }
+
+    @Test func aLostSessionIsOpenedAgain() async throws {
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        clock.advance(by: 3600)
+        phone.session?.close()
+        try await eventually("it ended") { status() != .connected }
+        #expect(store.devices.first?.lastSeenAt == clock.now(), "last seen when it ended, not when it began")
+        try await eventually("connected again") { status() == .connected && phone.handshakes == 2 }
+    }
+
+    /// The phone's app started again on another port while the session was open.
+    @Test func aPhoneThatMovedDuringTheSessionIsFound() async throws {
+        let phone = try await connectedPhone()
+        bonjour.listed["phone-1"] = []
+        phone.stop()
+        try await eventually("offline") { status() == .offline }
+        try await waitForRetries()
+        let count = tried.endpoints.count
+        try await waitForRetries()
+        #expect(tried.endpoints.count == count, "it is not listed, so nobody is asked")
+
+        let port = try await TCPListener(port: 0, localLinkOnly: false).start()
+        bonjour.listed["phone-1"] = [.hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)]
+        try await eventually("the new place is tried") { tried.endpoints.count > count }
+    }
+
+    @Test func stoppingEndsEverySession() async throws {
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        running.cancel()
+        await running.value
+        #expect(status() == .offline)
+        try await eventually("the phone notices") { phone.session == nil }
+        let count = tried.endpoints.count
+        try await waitForRetries()
+        #expect(tried.endpoints.count == count)
+
+        // The window opens again.
+        let again = Task { [connections] in await connections.run() }
+        try await eventually("connected again") { status() == .connected }
+        again.cancel()
+        await again.value
+    }
+
+    // MARK: - Removing
+
+    @Test func aPhoneThatRemovedThisMacIsLeftAloneUntilItIsLinkedAgain() async throws {
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        phone.isLinked = false
+        try await phone.session?.send(.notLinked)
+        try await eventually("removed") { status() == .removed }
+        try await waitForRetries()
+        #expect(phone.handshakes == 1)
+        #expect(store.devices.count == 1, "it stays listed")
+
+        bonjour.listed = [:]
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(status() == .removed, "also when the phone left")
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        try await eventually("it is asked again") { phone.handshakes == 2 && status() == .removed }
+        try await waitForRetries()
+        #expect(phone.handshakes == 2)
+
+        phone.isLinked = true
+        try phone.link(in: store)
+        connections.linked("phone-1") // `RootView` calls it after pairing.
+        try await eventually("connected") { status() == .connected }
+        phone.session?.close()
+        try await eventually("it ended") { status() != .connected }
+        #expect(status() == .offline)
+    }
+
+    /// Linked again, but gone before it could connect.
+    @Test func linkingAgainForgetsTheRemoval() async throws {
+        let phone = try await connectedPhone()
+        try await phone.session?.send(.notLinked)
+        try await eventually("removed") { status() == .removed }
+        phone.stop()
+        connections.linked("phone-1")
+        try await eventually("offline") { status() == .offline }
+    }
+
+    @Test func removingAConnectedPhoneTellsIt() async throws {
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        try connections.unlink("phone-1")
+        #expect(connections.devices.isEmpty)
+        try await eventually("told") { phone.received.last == .notLinked && phone.session == nil }
+        try await waitForRetries()
+        #expect(phone.handshakes == 1)
+    }
+
+    @Test func removingAPhoneWhileItConnectsTellsIt() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.isSlow = true
+        try phone.link(in: store)
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        try await eventually("connecting") { !phone.received.isEmpty }
+        try connections.unlink("phone-1")
+        phone.isSlow = false
+        try await eventually("told") { phone.received.last == .notLinked }
+        #expect(store.devices.isEmpty)
+        try await waitForRetries()
+        #expect(phone.handshakes == 1)
+    }
+
+    @Test func removingAPhoneThatIsAway() async throws {
+        let phone = try await FakePhone()
+        try phone.link(in: store)
+        try connections.unlink("phone-1")
+        #expect(store.devices.isEmpty)
+        #expect(throws: TrustedDeviceStoreError.deviceNotFound(deviceId: "phone-1")) { try connections.unlink("phone-1") }
+        phone.stop()
+    }
+
+    /// Linked again after its key changed, which needs a removal first.
+    @Test func aPhoneLinkedAgainWithAnotherKeyConnects() async throws {
+        let old = try await connectedPhone()
+        try connections.unlink("phone-1")
+        old.stop()
+        let new = try await linkedPhone()
+        defer { new.stop() }
+        connections.linked("phone-1")
+        try await eventually("connected") { status() == .connected && new.session != nil }
+    }
+}
