@@ -9,6 +9,12 @@ struct PeerMessageTests {
     static let phoneJSON = #"{"id":"phone-1","name":"Pixel 9","model":"Google Pixel 9","os":"Android 17","kind":"phone"}"#
     static let sessionId = UUID(uuidString: "6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b")!
 
+    nonisolated static let day = ScreenTime.Day(
+        date: "2026-12-23", seconds: 5400, hours: (0..<24).map { $0 == 9 ? 3600 : $0 == 10 ? 1800 : 0 },
+        apps: [.init(id: "com.example.reader", name: "Reader", seconds: 4000), .init(id: "com.example.maps", name: "Maps", seconds: 1400)]
+    )
+    static let dayJSON = #"{"date":"2026-12-23","seconds":5400,"hours":[0,0,0,0,0,0,0,0,0,3600,1800,0,0,0,0,0,0,0,0,0,0,0,0,0],"apps":[{"id":"com.example.reader","name":"Reader","seconds":4000},{"id":"com.example.maps","name":"Maps","seconds":1400}]}"#
+
     /// Every message, with its type byte and JSON body.
     static let vectors: [(PeerMessage, UInt8, String)] = [
         (.pairRequest(sessionId: sessionId, device: phone), 0x01, #"{"sid":"6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b","device":\#(phoneJSON)}"#),
@@ -23,6 +29,12 @@ struct PeerMessageTests {
         (.ping, 0x11, ""),
         (.pong, 0x12, ""),
         (.notLinked, 0x13, ""),
+        (.subscribe(["battery", "screenTime"]), 0x14, #"{"topics":["battery","screenTime"]}"#),
+        (.battery(.init(level: 82, state: .charging, source: .usb)), 0x15, #"{"level":82,"state":"charging","source":"usb"}"#),
+        (.battery(.init(level: 80, state: .notCharging, source: .wireless)), 0x15, #"{"level":80,"state":"notCharging","source":"wireless"}"#),
+        (.battery(.init(level: 7, state: .discharging)), 0x15, #"{"level":7,"state":"discharging"}"#),
+        (.screenTime(.init(access: false, days: [])), 0x16, #"{"access":false,"days":[]}"#),
+        (.screenTime(.init(access: true, days: [day])), 0x16, #"{"access":true,"days":[\#(dayJSON)]}"#),
     ]
 
     private func bytes(_ type: UInt8, _ body: String) -> Data { [type] + Data(body.utf8) }
@@ -50,14 +62,22 @@ struct PeerMessageTests {
         #expect(try PeerMessage(decoding: bytes(0x06, #"{"reason":"new-reason"}"#)) == .pairReject(.refused))
     }
 
+    /// A newer phone may know more states and sources.
+    @Test func readsAnUnknownBatteryStateAndSource() throws {
+        #expect(try PeerMessage(decoding: bytes(0x15, #"{"level":5,"state":"new","source":"new"}"#)) == .battery(.init(level: 5, state: .unknown)))
+    }
+
     @Test(arguments: [
-        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x14, ""), (0xFF, ""), // unknown types
+        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x17, ""), (0xFF, ""), // unknown types
         (0x01, ""), (0x01, "{}"), (0x01, "not json"),
         (0x01, #"{"sid":"not-a-uuid","device":\#(phoneJSON)}"#),
         (0x01, #"{"sid":"6F1E2D3C-4B5A-4978-8A6B-5C4D3E2F1A0B","device":\#(phoneJSON)}"#), // uppercase
         (0x02, #"{"id":"phone-1"}"#), (0x02, #"{"id":1,"name":"a","model":"b","os":"c","kind":"phone"}"#),
         (0x06, ""), (0x06, "{}"),
         (0x10, ""), (0x10, #"{"id":"phone-1"}"#),
+        (0x14, ""), (0x14, "{}"), (0x14, #"{"topics":"battery"}"#),
+        (0x15, ""), (0x15, #"{"level":82}"#), (0x15, #"{"level":"full","state":"full"}"#),
+        (0x16, ""), (0x16, #"{"access":true}"#), (0x16, #"{"access":true,"days":[{"date":"2026-12-23"}]}"#),
     ] as [(UInt8, String)])
     func refusesMalformedMessages(type: UInt8, body: String) {
         #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: bytes(type, body)) }

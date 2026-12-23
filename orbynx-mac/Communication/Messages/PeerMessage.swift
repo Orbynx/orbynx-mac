@@ -27,8 +27,15 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     case pong                                                    // 0x12 phone → Mac
     case notLinked                                               // 0x13 either way: not trusted, or no longer
 
+    /// Mac → phone: send the current value of each topic now, and again whenever
+    /// it changes. Replaces the last subscription. Unknown topics are ignored.
+    case subscribe([String])                                     // 0x14
+    case battery(BatteryStatus)                                  // 0x15 phone → Mac, if subscribed
+    case screenTime(ScreenTime)                                  // 0x16 phone → Mac, if subscribed
+
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
+    private struct SubscribeBody: Codable { let topics: [String] }
 
     func encoded() throws -> Data {
         let json = JSONEncoder()
@@ -44,6 +51,9 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .ping: Data([0x11])
         case .pong: Data([0x12])
         case .notLinked: Data([0x13])
+        case .subscribe(let topics): try [0x14] + json.encode(SubscribeBody(topics: topics))
+        case .battery(let status): try [0x15] + json.encode(status)
+        case .screenTime(let screenTime): try [0x16] + json.encode(screenTime)
         }
     }
 
@@ -69,6 +79,9 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x11: self = .ping
             case 0x12: self = .pong
             case 0x13: self = .notLinked
+            case 0x14: self = .subscribe(try json.decode(SubscribeBody.self, from: body).topics)
+            case 0x15: self = .battery(try json.decode(BatteryStatus.self, from: body))
+            case 0x16: self = .screenTime(try json.decode(ScreenTime.self, from: body))
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {
