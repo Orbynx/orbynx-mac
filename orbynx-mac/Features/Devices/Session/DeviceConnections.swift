@@ -107,6 +107,12 @@ final class DeviceConnections {
         sessions[id]?.subscribe()
     }
 
+    /// One page of a folder on a connected device. Never saved, like the reports.
+    func files(on id: String, in path: String, page: PageRequest) async throws(FileListError) -> Page<FileEntry> {
+        guard let session = sessions[id] else { throw .offline }
+        return try await session.files(in: path, page: page)
+    }
+
     // MARK: - Private
 
     /// Starts over with each phone whose endpoints changed.

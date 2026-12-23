@@ -64,8 +64,11 @@ struct DeviceSessionTests {
         defer { phone.stop() }
         phone.answersPings = false
         let silent = try await open(phone)
-        await #expect(throws: SecureChannelError.network(.timedOut)) {
+        await #expect {
             try await silent.run(pingInterval: .milliseconds(50), silence: .milliseconds(300))
+        } throws: { error in
+            // The timeout closes the connection, and a ping can notice that first.
+            [.network(.timedOut), .network(.connectionClosed)].contains(error as? SecureChannelError)
         }
         for message in [PeerMessage.ping, .hello(phone.details), .pairAccept] {
             let session = try await open(phone)
@@ -100,6 +103,68 @@ struct DeviceSessionTests {
             session.subscribe()
             await #expect(throws: SecureChannelError.unexpectedMessage) { try await session.run() }
         }
+    }
+
+    // MARK: - Files
+
+    private static let page = Page(items: [PeerMessageTests.folder, PeerMessageTests.photo], next: "x", total: 9)
+
+    @Test func eachRequestForAFolderGetsItsOwnAnswer() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        // The second request is answered first, and once more than it was asked.
+        var held: [PeerMessage] = []
+        phone.answerFiles = { request in
+            if request.path == "first" {
+                held = [.files(.init(id: request.id, page: Self.page))]
+                return []
+            }
+            let failure = PeerMessage.filesFailed(.init(id: request.id, reason: .noAccess))
+            return [failure, failure] + held
+        }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        defer { run.cancel() }
+        let first = Task { try await session.files(in: "first", page: .init(limit: 5, cursor: "c")) }
+        try await eventually("asked") { !held.isEmpty }
+        await #expect(throws: FileListError.noAccess) { try await session.files(in: "a/b", page: .init()) }
+        #expect(try await first.value == Self.page)
+        #expect(phone.received.suffix(2) == [
+            .listFiles(.init(id: 1, path: "first", page: .init(limit: 5, cursor: "c"))), .listFiles(.init(id: 2, path: "a/b", page: .init())),
+        ])
+    }
+
+    @Test func aPhoneThatNeverAnswersTimesOut() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let session = try await open(phone)
+        let run = Task { try await session.run(pingInterval: .milliseconds(20)) }
+        defer { run.cancel() }
+        await #expect(throws: FileListError.timedOut) { try await session.files(in: "", page: .init(), timeout: .milliseconds(80)) }
+
+        phone.answerFiles = { [.files(.init(id: 1, page: Self.page)), .files(.init(id: $0.id, page: Self.page))] }
+        #expect(try await session.files(in: "", page: .init()) == Self.page, "the late answer is ignored")
+    }
+
+    @Test func theEndOfTheSessionEndsEveryRequest() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let session = try await open(phone)
+        let run = Task { try? await session.run() }
+        phone.answerFiles = { [phone] _ in phone.session?.close(); return [] }
+        await #expect(throws: FileListError.disconnected) { try await session.files(in: "", page: .init()) }
+        await run.value
+        await #expect(throws: FileListError.disconnected, "asked too late") { try await session.files(in: "", page: .init()) }
+    }
+
+    @Test func aFolderOutsideTheContractEndsTheSession() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.answerFiles = { [.files(.init(id: $0.id, page: .init(items: [.init(name: "a/b", kind: .file, modified: 1)], total: 1)))] }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        await #expect(throws: FileListError.disconnected) { try await session.files(in: "", page: .init()) }
+        await #expect(throws: SecureChannelError.unexpectedMessage) { try await run.value }
     }
 
     /// Many times: hanging up too early loses the message only sometimes.

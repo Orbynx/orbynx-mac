@@ -21,6 +21,8 @@ final class FakePhone {
     var answersPings = true
     /// What it answers to a subscription.
     var reports: [PeerMessage] = []
+    /// What it answers when it is asked for a folder.
+    var answerFiles: (FileListRequest) -> [PeerMessage] = { _ in [] }
 
     private(set) var handshakes = 0
     /// Every message after the handshake, from all channels.
@@ -79,6 +81,7 @@ final class FakePhone {
             if message == .notLinked { return }
             if message == .ping, answersPings { try await channel.send(.pong) }
             if case .subscribe = message { for report in reports { try await channel.send(report) } }
+            if case .listFiles(let request) = message { for answer in answerFiles(request) { try await channel.send(answer) } }
         }
     }
 }

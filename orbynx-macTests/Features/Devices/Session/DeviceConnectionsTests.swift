@@ -244,6 +244,16 @@ final class DeviceConnectionsTests {
         #expect(device != nil && device?.battery == nil)
     }
 
+    @Test func onlyAConnectedPhoneIsAskedForFiles() async throws {
+        await #expect(throws: FileListError.offline) { try await connections.files(on: "phone-1", in: "", page: .init()) }
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        let page = Page(items: [PeerMessageTests.photo], total: 1)
+        phone.answerFiles = { [.files(.init(id: $0.id, page: page))] }
+        #expect(try await connections.files(on: "phone-1", in: "DCIM", page: .init()) == page)
+        await #expect(throws: FileListError.offline) { try await connections.files(on: "phone-2", in: "", page: .init()) }
+    }
+
     // MARK: - Removing
 
     @Test func aPhoneThatRemovedThisMacIsLeftAloneUntilItIsLinkedAgain() async throws {

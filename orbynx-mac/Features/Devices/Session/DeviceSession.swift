@@ -22,6 +22,11 @@ final class DeviceSession {
     private let outbox: AsyncStream<PeerMessage>
     private let queue: AsyncStream<PeerMessage>.Continuation
 
+    /// Who waits for the answer to each request for a folder, by its id.
+    private var fileRequests: [Int: CheckedContinuation<Result<Page<FileEntry>, FileListError>, Never>] = [:]
+    private var lastFileRequest = 0
+    private var isOver = false
+
     private init(channel: SecureChannel, phone: DeviceDetails) {
         self.channel = channel
         self.phone = phone
@@ -63,7 +68,11 @@ final class DeviceSession {
     func run(
         pingInterval: Duration = .seconds(10), silence: Duration = .seconds(25), onReport: @escaping (Report) -> Void = { _ in }
     ) async throws {
-        defer { channel.close() }
+        defer {
+            channel.close()
+            isOver = true
+            for id in fileRequests.keys { answerFileRequest(id, with: .failure(.disconnected)) }
+        }
         try await withThrowingTaskGroup(of: Void.self) { group in
             defer { group.cancelAll() }
             group.addTask { [outbox, channel] in
@@ -78,12 +87,15 @@ final class DeviceSession {
                     queue.yield(.ping)
                 }
             }
-            group.addTask { [channel] in
+            // On the main actor, like everyone who waits for an answer.
+            group.addTask { @MainActor [channel] in
                 while true {
                     switch try await channel.receive(timeout: silence) {
                     case .pong: break
                     case .battery(let status) where status.isValid: onReport(.battery(status))
                     case .screenTime(let screenTime) where screenTime.isValid: onReport(.screenTime(screenTime))
+                    case .files(let list) where list.isValid: self.answerFileRequest(list.id, with: .success(list.page))
+                    case .filesFailed(let failure): self.answerFileRequest(failure.id, with: .failure(FileListError(failure.reason)))
                     case .notLinked: throw Failure.notLinked
                     default: throw SecureChannelError.unexpectedMessage
                     }
@@ -97,6 +109,31 @@ final class DeviceSession {
     /// It replaces the last subscription. Calling it again refreshes them.
     func subscribe(to topics: [ReportTopic] = ReportTopic.allCases) {
         queue.yield(.subscribe(topics.map(\.rawValue)))
+    }
+
+    /// Asks the phone for one page of a folder. Needs `run`, which reads the answer.
+    ///
+    /// - Parameter path: from the top of the phone's storage. Empty for the top.
+    func files(
+        in path: String, page: PageRequest, timeout: Duration = .seconds(15)
+    ) async throws(FileListError) -> Page<FileEntry> {
+        guard !isOver else { throw .disconnected }
+        lastFileRequest += 1
+        let id = lastFileRequest
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            answerFileRequest(id, with: .failure(.timedOut))
+        }
+        defer { deadline.cancel() }
+        return try await withCheckedContinuation { continuation in
+            fileRequests[id] = continuation
+            queue.yield(.listFiles(.init(id: id, path: path, page: page)))
+        }.get()
+    }
+
+    /// Does nothing if nobody waits any more: the answer came after the deadline.
+    private func answerFileRequest(_ id: Int, with result: Result<Page<FileEntry>, FileListError>) {
+        fileRequests.removeValue(forKey: id)?.resume(returning: result)
     }
 
     /// Tells the phone that it is not linked any more, then ends the session.
