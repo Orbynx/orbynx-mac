@@ -14,5 +14,8 @@
 	     loopback test client now, and reconnecting to a trusted device later. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- Remembers the download folder that the user picked (DownloadLocation). -->
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
 </dict>
 </plist>
