@@ -9,6 +9,8 @@ struct HomeView<LinkScreen: View>: View {
     var isNetworkBlocked = false
     @Binding var isLinking: Bool
     var onRefresh: (_ deviceId: String) -> Void
+    /// Gets one page of a folder on a device.
+    var onListFiles: (_ deviceId: String, _ path: String, PageRequest) async throws(FileListError) -> Page<FileEntry>
     /// Stops trusting a device.
     var onRemove: (_ deviceId: String) throws -> Void
     var onExploreThemes: () -> Void
@@ -18,6 +20,7 @@ struct HomeView<LinkScreen: View>: View {
     /// The device being shown. `nil`, or a device that is gone, shows the list.
     @State var openDeviceId: String?
     @State var page = DevicePage.dashboard
+    @State private var fileBrowsers = FileBrowsers()
 
     private var device: LinkedDevice? { devices.first { $0.id == openDeviceId } }
 
@@ -50,6 +53,7 @@ struct HomeView<LinkScreen: View>: View {
         .animation(Self.pageAnimation, value: device?.id)
         // A device that was linked just now is the one to look at.
         .onChange(of: devices.map(\.id)) { old, new in
+            fileBrowsers.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
             openDeviceId = added
             page = .dashboard
@@ -68,6 +72,8 @@ struct HomeView<LinkScreen: View>: View {
                             device: device, isNetworkBlocked: isNetworkBlocked,
                             onRefresh: { onRefresh(device.id) }, onRemove: { try onRemove(device.id) }
                         )
+                    } else if page == .files {
+                        FilesView(device: device, browser: fileBrowsers.browser(for: device.id, list: onListFiles))
                     } else {
                         PlannedPageView(page: page)
                     }
@@ -103,5 +109,25 @@ struct HomeView<LinkScreen: View>: View {
 
     private func setLinking(_ linking: Bool) {
         withAnimation(Self.pageAnimation) { isLinking = linking }
+    }
+}
+
+/// One browser for each device, so that its page opens where the user left it.
+/// Not observed: making one while drawing must not draw again.
+private final class FileBrowsers {
+    private var browsers: [String: FileBrowser] = [:]
+
+    func browser(
+        for id: String, list: @escaping (String, String, PageRequest) async throws(FileListError) -> Page<FileEntry>
+    ) -> FileBrowser {
+        if let browser = browsers[id] { return browser }
+        let browser = FileBrowser { path, page throws(FileListError) in try await list(id, path, page) }
+        browsers[id] = browser
+        return browser
+    }
+
+    /// Forgets the files of devices that were removed.
+    func keep(only ids: [String]) {
+        browsers = browsers.filter { ids.contains($0.key) }
     }
 }

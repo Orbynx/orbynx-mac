@@ -32,6 +32,10 @@ struct RootView: View {
                     isNetworkBlocked: discovery?.isBlocked ?? false,
                     isLinking: $isLinking,
                     onRefresh: { connections?.refresh($0) },
+                    onListFiles: { id, path, page throws(FileListError) in
+                        guard let connections else { throw .offline }
+                        return try await connections.files(on: id, in: path, page: page)
+                    },
                     onRemove: { try connections?.unlink($0) },
                     onExploreThemes: { showThemes = true }
                 ) {
