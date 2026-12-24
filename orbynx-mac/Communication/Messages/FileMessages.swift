@@ -44,6 +44,62 @@ nonisolated struct FileListFailure: Codable, Equatable, Sendable {
     }
 }
 
+/// Asks for the content of one file. Shared contract with Android.
+nonisolated struct FileDownloadRequest: Codable, Equatable, Sendable {
+    /// How many the phone accepts at once. It sends them one after the other.
+    static let maxOpen = 16
+
+    /// Chosen by this Mac. Every part of the answer repeats it.
+    let id: Int
+    /// From the top of the shared storage, such as `DCIM/Camera/IMG_1.jpg`.
+    let path: String
+    /// How many bytes this Mac has already, from an earlier attempt.
+    let offset: Int64
+}
+
+/// The first part of a file. The bytes from the request's offset to `size`
+/// follow.
+nonisolated struct FileStart: Codable, Equatable, Sendable {
+    let id: Int
+    /// Of the whole file, in bytes.
+    let size: Int64
+    /// Unix seconds. With `size`, it tells whether an earlier part still fits.
+    let modified: Int64
+}
+
+/// The next bytes of a file. Not JSON: id (4 bytes, big-endian) || bytes.
+nonisolated struct FileData: Equatable, Sendable {
+    let id: Int
+    /// At least one. A slice, so its indices don't start at 0.
+    let bytes: Data
+}
+
+/// Instead of the rest of a file, or of all of it.
+nonisolated struct FileDownloadFailure: Codable, Equatable, Sendable {
+    nonisolated enum Reason: String, Codable, Sendable {
+        case noAccess
+        case notFound
+        case unreadable
+        /// The file changed while it was sent, or is shorter than what this
+        /// Mac has already.
+        case changed
+    }
+
+    let id: Int
+    let reason: Reason
+
+    init(id: Int, reason: Reason) {
+        (self.id, self.reason) = (id, reason)
+    }
+
+    /// A newer phone may know more reasons.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(Int.self, forKey: .id)
+        reason = Reason(rawValue: try values.decode(String.self, forKey: .reason)) ?? .unreadable
+    }
+}
+
 /// What is known about one file or folder of a phone, without its content.
 /// Private to its user: never log or store it.
 nonisolated struct FileEntry: Codable, Equatable, Sendable {

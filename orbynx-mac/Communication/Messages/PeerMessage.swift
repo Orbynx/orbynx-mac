@@ -1,7 +1,7 @@
 import Foundation
 
 /// A message inside a `SecureChannel`: type (1 byte) || JSON body, empty for
-/// most types. Shared contract with Android.
+/// many types. Only `fileData` has bytes instead. Shared contract with Android.
 ///
 /// The `pair` messages link two devices. The others belong to a session with a
 /// linked device. Each is refused in the other place.
@@ -39,9 +39,21 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     case files(FileList)                                         // 0x18 phone → Mac
     case filesFailed(FileListFailure)                            // 0x19 phone → Mac
 
+    /// Mac → phone: send a file. The phone answers with `fileStart`, `fileData`
+    /// until the file is complete, and `fileEnd`, or at any point with
+    /// `downloadFailed`.
+    case downloadFile(FileDownloadRequest)                       // 0x1A
+    case fileStart(FileStart)                                    // 0x1B phone → Mac
+    case fileData(FileData)                                      // 0x1C phone → Mac
+    case fileEnd(id: Int)                                        // 0x1D phone → Mac: every byte was sent
+    case downloadFailed(FileDownloadFailure)                     // 0x1E phone → Mac
+    /// Mac → phone: stop sending a file. Without an answer.
+    case cancelDownload(id: Int)                                 // 0x1F
+
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
     private struct SubscribeBody: Codable { let topics: [String] }
+    private struct FileIdBody: Codable { let id: Int }
 
     func encoded() throws -> Data {
         let json = JSONEncoder()
@@ -63,6 +75,12 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .listFiles(let request): try [0x17] + json.encode(request)
         case .files(let list): try [0x18] + json.encode(list)
         case .filesFailed(let failure): try [0x19] + json.encode(failure)
+        case .downloadFile(let request): try [0x1A] + json.encode(request)
+        case .fileStart(let start): try [0x1B] + json.encode(start)
+        case .fileData(let data): Data([0x1C]) + withUnsafeBytes(of: UInt32(truncatingIfNeeded: data.id).bigEndian) { Data($0) } + data.bytes
+        case .fileEnd(let id): try [0x1D] + json.encode(FileIdBody(id: id))
+        case .downloadFailed(let failure): try [0x1E] + json.encode(failure)
+        case .cancelDownload(let id): try [0x1F] + json.encode(FileIdBody(id: id))
         }
     }
 
@@ -94,6 +112,14 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x17: self = .listFiles(try json.decode(FileListRequest.self, from: body))
             case 0x18: self = .files(try json.decode(FileList.self, from: body))
             case 0x19: self = .filesFailed(try json.decode(FileListFailure.self, from: body))
+            case 0x1A: self = .downloadFile(try json.decode(FileDownloadRequest.self, from: body))
+            case 0x1B: self = .fileStart(try json.decode(FileStart.self, from: body))
+            case 0x1C:
+                guard body.count > 4 else { throw SecureChannelError.unexpectedMessage }
+                self = .fileData(.init(id: body.prefix(4).reduce(0) { $0 << 8 | Int($1) }, bytes: body.dropFirst(4)))
+            case 0x1D: self = .fileEnd(id: try json.decode(FileIdBody.self, from: body).id)
+            case 0x1E: self = .downloadFailed(try json.decode(FileDownloadFailure.self, from: body))
+            case 0x1F: self = .cancelDownload(id: try json.decode(FileIdBody.self, from: body).id)
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {

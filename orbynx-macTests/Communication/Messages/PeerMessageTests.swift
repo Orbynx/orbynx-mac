@@ -47,6 +47,14 @@ struct PeerMessageTests {
         (.filesFailed(.init(id: 4, reason: .noAccess)), 0x19, #"{"id":4,"reason":"noAccess"}"#),
         (.filesFailed(.init(id: 5, reason: .notFound)), 0x19, #"{"id":5,"reason":"notFound"}"#),
         (.filesFailed(.init(id: 6, reason: .unreadable)), 0x19, #"{"id":6,"reason":"unreadable"}"#),
+        (.downloadFile(.init(id: 7, path: "DCIM/IMG_2.jpg", offset: 4_000_000_000)), 0x1A, #"{"id":7,"path":"DCIM/IMG_2.jpg","offset":4000000000}"#),
+        (.fileStart(.init(id: 7, size: 5_000_000_000, modified: 1_798_000_001)), 0x1B, #"{"id":7,"size":5000000000,"modified":1798000001}"#),
+        (.fileEnd(id: 7), 0x1D, #"{"id":7}"#),
+        (.downloadFailed(.init(id: 8, reason: .noAccess)), 0x1E, #"{"id":8,"reason":"noAccess"}"#),
+        (.downloadFailed(.init(id: 8, reason: .notFound)), 0x1E, #"{"id":8,"reason":"notFound"}"#),
+        (.downloadFailed(.init(id: 8, reason: .unreadable)), 0x1E, #"{"id":8,"reason":"unreadable"}"#),
+        (.downloadFailed(.init(id: 8, reason: .changed)), 0x1E, #"{"id":8,"reason":"changed"}"#),
+        (.cancelDownload(id: 7), 0x1F, #"{"id":7}"#),
     ]
 
     private func bytes(_ type: UInt8, _ body: String) -> Data { [type] + Data(body.utf8) }
@@ -66,6 +74,15 @@ struct PeerMessageTests {
         }
     }
 
+    /// The only message without JSON.
+    @Test func theBytesOfAFileMatchTheContract() throws {
+        let golden = Data([0x1C, 1, 2, 3, 5]) + Data("hello".utf8)
+        let message = PeerMessage.fileData(.init(id: 0x01020305, bytes: Data("hello".utf8)))
+        #expect(try message.encoded() == golden)
+        #expect(try PeerMessage(decoding: golden) == message)
+        #expect(try PeerMessage(decoding: (Data([9]) + golden).dropFirst()) == message, "a slice")
+    }
+
     @Test func ignoresUnknownFields() throws {
         #expect(try PeerMessage(decoding: bytes(0x06, #"{"reason":"expired","later":1}"#)) == .pairReject(.expired))
     }
@@ -77,6 +94,7 @@ struct PeerMessageTests {
     /// A newer phone may know more reasons.
     @Test func readsAnUnknownFileFailureAsUnreadable() throws {
         #expect(try PeerMessage(decoding: bytes(0x19, #"{"id":1,"reason":"new"}"#)) == .filesFailed(.init(id: 1, reason: .unreadable)))
+        #expect(try PeerMessage(decoding: bytes(0x1E, #"{"id":1,"reason":"new"}"#)) == .downloadFailed(.init(id: 1, reason: .unreadable)))
     }
 
     /// A newer phone may know more states and sources.
@@ -85,7 +103,7 @@ struct PeerMessageTests {
     }
 
     @Test(arguments: [
-        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x1A, ""), (0xFF, ""), // unknown types
+        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x20, ""), (0xFF, ""), // unknown types
         (0x01, ""), (0x01, "{}"), (0x01, "not json"),
         (0x01, #"{"sid":"not-a-uuid","device":\#(phoneJSON)}"#),
         (0x01, #"{"sid":"6F1E2D3C-4B5A-4978-8A6B-5C4D3E2F1A0B","device":\#(phoneJSON)}"#), // uppercase
@@ -100,6 +118,12 @@ struct PeerMessageTests {
         (0x18, ""), (0x18, #"{"id":1}"#), (0x18, #"{"id":1,"page":{"items":[]}}"#),
         (0x18, #"{"id":1,"page":{"items":[{"name":"a","kind":"link","modified":1}],"total":1}}"#),
         (0x19, ""), (0x19, #"{"id":1}"#),
+        (0x1A, ""), (0x1A, #"{"id":1}"#), (0x1A, #"{"id":1,"path":"a","offset":"x"}"#),
+        (0x1B, ""), (0x1B, #"{"id":1,"size":5}"#),
+        (0x1C, ""), (0x1C, "\0\0\0"), (0x1C, "\0\0\0\u{1}"), // no bytes
+        (0x1D, ""), (0x1D, "{}"),
+        (0x1E, ""), (0x1E, #"{"id":1}"#),
+        (0x1F, ""), (0x1F, #"{"id":null}"#),
     ] as [(UInt8, String)])
     func refusesMalformedMessages(type: UInt8, body: String) {
         #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: bytes(type, body)) }
