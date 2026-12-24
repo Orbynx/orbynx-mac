@@ -113,6 +113,15 @@ final class DeviceConnections {
         return try await session.files(in: path, page: page)
     }
 
+    /// Downloads a file from a connected device. See `DeviceSession.download`.
+    func download(_ path: String, on id: String, from offset: Int64, to receiver: any FileReceiver) async throws(FileTransferError) {
+        guard let session = sessions[id] else { throw .offline }
+        try await session.download(path, from: offset, to: receiver)
+    }
+
+    /// The open session of each connected device, by device id.
+    var openSessions: [String: UUID] { sessions.mapValues(\.id) }
+
     // MARK: - Private
 
     /// Starts over with each phone whose endpoints changed.

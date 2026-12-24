@@ -1,5 +1,6 @@
 import Foundation
 import OrbynxNoise
+import Synchronization
 import Testing
 @testable import orbynx_mac
 
@@ -165,6 +166,113 @@ struct DeviceSessionTests {
         let run = Task { try await session.run() }
         await #expect(throws: FileListError.disconnected) { try await session.files(in: "", page: .init()) }
         await #expect(throws: SecureChannelError.unexpectedMessage) { try await run.value }
+    }
+
+    // MARK: - Downloads
+
+    /// Keeps the content in memory.
+    private nonisolated final class Receiver: FileReceiver {
+        let content = Mutex(Data())
+        let started = Mutex<FileStart?>(nil)
+        let failure: FileTransferError?
+
+        init(failure: FileTransferError? = nil) { self.failure = failure }
+
+        func start(_ file: FileStart) throws(FileTransferError) { started.withLock { $0 = file } }
+        func write(_ bytes: Data) throws(FileTransferError) {
+            if let failure { throw failure }
+            content.withLock { $0 += bytes }
+        }
+    }
+
+    private nonisolated static func parts(_ id: Int, _ parts: [String], size: Int64) -> [PeerMessage] {
+        [.fileStart(.init(id: id, size: size, modified: 5))] + parts.map { .fileData(.init(id: id, bytes: Data($0.utf8))) }
+    }
+
+    @Test func filesArriveNextToEverythingElse() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.answerFiles = { [.files(.init(id: $0.id, page: Self.page))] }
+        // Both files are sent in turns once the second is asked for.
+        phone.answerDownload = { request in
+            guard request.id == 2 else { return [] }
+            let (a, b) = (Self.parts(1, ["ab", "cd"], size: 4), Self.parts(2, ["xy"], size: 10))
+            return [a[0], b[0], a[1], b[1], a[2], .fileEnd(id: 1), .fileEnd(id: 2)]
+        }
+        let session = try await open(phone)
+        let run = Task { try await session.run(pingInterval: .milliseconds(20)) }
+        defer { run.cancel() }
+        let (first, second) = (Receiver(), Receiver())
+        let one = Task { try await session.download("a", from: 0, to: first) }
+        try await eventually("asked") { phone.received.contains(.downloadFile(.init(id: 1, path: "a", offset: 0))) }
+        try await session.download("b/c", from: 8, to: second)
+        try await one.value
+        #expect(first.content.withLock { $0 } == Data("abcd".utf8))
+        #expect(second.content.withLock { $0 } == Data("xy".utf8), "only what is missing")
+        #expect(second.started.withLock { $0 } == .init(id: 2, size: 10, modified: 5))
+        #expect(phone.received.contains(.downloadFile(.init(id: 2, path: "b/c", offset: 8))))
+        #expect(try await session.files(in: "", page: .init()) == Self.page)
+    }
+
+    @Test func aDownloadThatFailsLeavesTheSessionOpen() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.answerDownload = { request in
+            Self.parts(request.id, ["ab"], size: 4) + [request.path == "disk" ? .fileData(.init(id: request.id, bytes: Data("cd".utf8))) : .downloadFailed(.init(id: request.id, reason: .changed))]
+        }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        defer { run.cancel() }
+        await #expect(throws: FileTransferError.changed) { try await session.download("a", from: 0, to: Receiver()) }
+        #expect(!phone.received.contains(.cancelDownload(id: 1)), "the phone knows")
+        await #expect(throws: FileTransferError.notSaved("full")) { try await session.download("disk", from: 0, to: Receiver(failure: .notSaved("full"))) }
+        try await eventually("the phone is told to stop") { phone.received.last == .cancelDownload(id: 2) }
+        #expect(phone.session != nil)
+    }
+
+    @Test func cancellingStopsThePhoneToo() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.answerDownload = { Self.parts($0.id, ["ab"], size: 4) }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        defer { run.cancel() }
+        let receiver = Receiver()
+        let download = Task { try await session.download("a", from: 0, to: receiver) }
+        try await eventually("a part is here") { receiver.content.withLock { $0.count } == 2 }
+        download.cancel()
+        await #expect(throws: FileTransferError.cancelled) { try await download.value }
+        try await eventually("told") { phone.received.last == .cancelDownload(id: 1) }
+
+        // What was on its way is ignored, even if it breaks the rules.
+        for message in [PeerMessage.fileData(.init(id: 1, bytes: Data("cdefgh".utf8))), .fileEnd(id: 1), .downloadFailed(.init(id: 1, reason: .changed))] {
+            try await phone.session?.send(message)
+        }
+        phone.answerDownload = { Self.parts($0.id, ["ab"], size: 2) + [.fileEnd(id: $0.id)] }
+        try await session.download("b", from: 0, to: Receiver())
+        #expect(receiver.content.withLock { $0.count } == 2)
+
+        let early = Task { try await session.download("c", from: 0, to: Receiver()) }
+        early.cancel()
+        await #expect(throws: FileTransferError.cancelled, "before it started") { try await early.value }
+    }
+
+    @Test func aFileOutsideTheContractEndsTheSession() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let start = PeerMessage.fileStart(.init(id: 1, size: 4, modified: 5)), part = PeerMessage.fileData(.init(id: 1, bytes: Data("abc".utf8)))
+        for (index, answers) in [
+            [part], [start, start], [start, part, part], [start, part, .fileEnd(id: 1)], [.fileEnd(id: 1)],
+            [.fileStart(.init(id: 1, size: -1, modified: 5))], [.fileStart(.init(id: 1, size: 4, modified: -1))],
+            [.downloadFile(.init(id: 1, path: "", offset: 0))], [.cancelDownload(id: 1)],
+        ].enumerated() {
+            phone.answerDownload = { _ in answers }
+            let session = try await open(phone)
+            let run = Task { try await session.run() }
+            await #expect(throws: FileTransferError.disconnected, "\(index)") { try await session.download("a", from: 0, to: Receiver()) }
+            await #expect(throws: SecureChannelError.unexpectedMessage, "\(index)") { try await run.value }
+            await #expect(throws: FileTransferError.disconnected, "too late") { try await session.download("a", from: 0, to: Receiver()) }
+        }
     }
 
     /// Many times: hanging up too early loses the message only sometimes.

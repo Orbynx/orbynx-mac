@@ -13,6 +13,8 @@ final class DeviceSession {
         case screenTime(ScreenTime)
     }
 
+    /// Tells it apart from earlier sessions with the same phone.
+    let id = UUID()
     /// What the phone says about itself now. Validated.
     let phone: DeviceDetails
 
@@ -25,12 +27,17 @@ final class DeviceSession {
     /// Who waits for the answer to each request for a folder, by its id.
     private var fileRequests: [Int: CheckedContinuation<Result<Page<FileEntry>, FileListError>, Never>] = [:]
     private var lastFileRequest = 0
+    /// The files on their way. Handled off the main actor.
+    private let transfers: FileTransfers
+    private var lastTransfer = 0
+    private var onReport: (Report) -> Void = { _ in }
     private var isOver = false
 
     private init(channel: SecureChannel, phone: DeviceDetails) {
         self.channel = channel
         self.phone = phone
         (outbox, queue) = AsyncStream.makeStream()
+        transfers = FileTransfers { [queue] in queue.yield($0) }
     }
 
     /// Greets the phone at the other end of `channel`, whose handshake proved
@@ -71,8 +78,10 @@ final class DeviceSession {
         defer {
             channel.close()
             isOver = true
+            transfers.end()
             for id in fileRequests.keys { answerFileRequest(id, with: .failure(.disconnected)) }
         }
+        self.onReport = onReport
         try await withThrowingTaskGroup(of: Void.self) { group in
             defer { group.cancelAll() }
             group.addTask { [outbox, channel] in
@@ -87,21 +96,30 @@ final class DeviceSession {
                     queue.yield(.ping)
                 }
             }
-            // On the main actor, like everyone who waits for an answer.
-            group.addTask { @MainActor [channel] in
+            // Not on the main actor: a file comes in hundreds of messages each
+            // second. While one is written to the disk, nothing more is read,
+            // so the phone never sends faster than this Mac can save.
+            group.addTask { [channel, transfers] in
                 while true {
-                    switch try await channel.receive(timeout: silence) {
-                    case .pong: break
-                    case .battery(let status) where status.isValid: onReport(.battery(status))
-                    case .screenTime(let screenTime) where screenTime.isValid: onReport(.screenTime(screenTime))
-                    case .files(let list) where list.isValid: self.answerFileRequest(list.id, with: .success(list.page))
-                    case .filesFailed(let failure): self.answerFileRequest(failure.id, with: .failure(FileListError(failure.reason)))
-                    case .notLinked: throw Failure.notLinked
-                    default: throw SecureChannelError.unexpectedMessage
-                    }
+                    let message = try await channel.receive(timeout: silence)
+                    if try !transfers.handle(message) { try await self.handle(message) }
                 }
             }
             try await group.next()
+        }
+    }
+
+    /// Everything but the content of files. On the main actor, like everyone
+    /// who waits for an answer.
+    private func handle(_ message: PeerMessage) throws {
+        switch message {
+        case .pong: break
+        case .battery(let status) where status.isValid: onReport(.battery(status))
+        case .screenTime(let screenTime) where screenTime.isValid: onReport(.screenTime(screenTime))
+        case .files(let list) where list.isValid: answerFileRequest(list.id, with: .success(list.page))
+        case .filesFailed(let failure): answerFileRequest(failure.id, with: .failure(FileListError(failure.reason)))
+        case .notLinked: throw Failure.notLinked
+        default: throw SecureChannelError.unexpectedMessage
         }
     }
 
@@ -134,6 +152,32 @@ final class DeviceSession {
     /// Does nothing if nobody waits any more: the answer came after the deadline.
     private func answerFileRequest(_ id: Int, with result: Result<Page<FileEntry>, FileListError>) {
         fileRequests.removeValue(forKey: id)?.resume(returning: result)
+    }
+
+    /// Asks the phone for a file, and hands its content to `receiver` as it
+    /// arrives. Needs `run`. The phone sends one file after the other, so this
+    /// can wait for others. At most `FileDownloadRequest.maxOpen` at once.
+    ///
+    /// Cancelling the task stops the phone too. `receiver` can still get one
+    /// last part then, and after an error.
+    ///
+    /// - Parameters:
+    ///   - path: from the top of the phone's storage.
+    ///   - offset: where to start, if `receiver` has the first part already.
+    func download(_ path: String, from offset: Int64, to receiver: any FileReceiver) async throws(FileTransferError) {
+        guard !isOver else { throw .disconnected }
+        lastTransfer += 1
+        let id = lastTransfer
+        try await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                transfers.add(id, from: offset, to: receiver, continuation)
+                queue.yield(.downloadFile(.init(id: id, path: path, offset: offset)))
+                // Cancelled before it was added.
+                if Task.isCancelled { transfers.cancel(id) }
+            }
+        } onCancel: {
+            transfers.cancel(id)
+        }.get()
     }
 
     /// Tells the phone that it is not linked any more, then ends the session.

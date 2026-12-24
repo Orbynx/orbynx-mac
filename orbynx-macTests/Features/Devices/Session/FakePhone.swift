@@ -24,6 +24,9 @@ final class FakePhone {
     /// What it answers when it is asked for a folder.
     var answerFiles: (FileListRequest) -> [PeerMessage] = { _ in [] }
 
+    /// What it answers when it is asked for a file.
+    var answerDownload: (FileDownloadRequest) -> [PeerMessage] = { _ in [] }
+
     private(set) var handshakes = 0
     /// Every message after the handshake, from all channels.
     private(set) var received: [PeerMessage] = []
@@ -81,6 +84,7 @@ final class FakePhone {
             if message == .notLinked { return }
             if message == .ping, answersPings { try await channel.send(.pong) }
             if case .subscribe = message { for report in reports { try await channel.send(report) } }
+            if case .downloadFile(let request) = message { for answer in answerDownload(request) { try await channel.send(answer) } }
             if case .listFiles(let request) = message { for answer in answerFiles(request) { try await channel.send(answer) } }
         }
     }
