@@ -7,7 +7,7 @@ struct HomeView<LinkScreen: View>: View {
     var storageError: String?
     /// macOS does not let the app look for devices.
     var isNetworkBlocked = false
-    @Binding var isLinking: Bool
+    @Bindable var navigation: Navigation
     var onRefresh: (_ deviceId: String) -> Void
     /// Gets one page of a folder on a device.
     var onListFiles: (_ deviceId: String, _ path: String, PageRequest) async throws(FileListError) -> Page<FileEntry>
@@ -18,12 +18,11 @@ struct HomeView<LinkScreen: View>: View {
     @ViewBuilder var linkScreen: LinkScreen
 
     @AppStorage("orbynx.sidebar-open") private var isSidebarOpen = true
-    /// The device being shown. `nil`, or a device that is gone, shows the list.
-    @State var openDeviceId: String?
-    @State var page = DevicePage.dashboard
     @State private var fileBrowsers = FileBrowsers()
 
-    private var device: LinkedDevice? { devices.first { $0.id == openDeviceId } }
+    private var device: LinkedDevice? { devices.first { $0.id == navigation.deviceId } }
+    private var page: DevicePage { navigation.page }
+    private var isLinking: Bool { navigation.isLinking }
 
     /// What the content has less room for while the sidebar is open.
     private static var sidebarGrowth: CGFloat { Sidebar.openWidth - Sidebar.closedWidth }
@@ -43,9 +42,9 @@ struct HomeView<LinkScreen: View>: View {
 
                 Sidebar(
                     devices: devices, device: device, page: isLinking ? nil : page, isOpen: $isSidebarOpen,
-                    onOpenDevices: { go { openDeviceId = nil } },
-                    onSelectDevice: { id in go { openDeviceId = id } },
-                    onSelectPage: { newPage in go { page = newPage } },
+                    onOpenDevices: { go { navigation.deviceId = nil } },
+                    onSelectDevice: { id in go { navigation.deviceId = id } },
+                    onSelectPage: { newPage in go { navigation.page = newPage } },
                     onLinkNewDevice: { setLinking(true) },
                     onExploreThemes: onExploreThemes
                 )
@@ -57,8 +56,8 @@ struct HomeView<LinkScreen: View>: View {
             fileBrowsers.keep(only: new)
             downloads.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
-            openDeviceId = added
-            page = .dashboard
+            navigation.deviceId = added
+            navigation.page = .dashboard
         }
     }
 
@@ -87,8 +86,8 @@ struct HomeView<LinkScreen: View>: View {
                     devices: devices, storageError: storageError, isNetworkBlocked: isNetworkBlocked,
                     onOpen: { id in
                         go {
-                            openDeviceId = id
-                            page = .dashboard
+                            navigation.deviceId = id
+                            navigation.page = .dashboard
                         }
                     },
                     onLinkNewDevice: { setLinking(true) }
@@ -105,12 +104,12 @@ struct HomeView<LinkScreen: View>: View {
     private func go(_ change: () -> Void) {
         withAnimation(Self.pageAnimation) {
             change()
-            isLinking = false
+            navigation.isLinking = false
         }
     }
 
     private func setLinking(_ linking: Bool) {
-        withAnimation(Self.pageAnimation) { isLinking = linking }
+        withAnimation(Self.pageAnimation) { navigation.isLinking = linking }
     }
 }
 

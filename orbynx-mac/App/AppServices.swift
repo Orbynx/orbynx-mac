@@ -1,0 +1,113 @@
+import Foundation
+import Observation
+
+/// Everything that goes on without a window: the sessions with the phones,
+/// downloads and banners. It runs from launch until the app quits.
+@Observable
+final class AppServices {
+    /// `nil` until the store opens, and if it fails.
+    private var store: TrustedDeviceStore?
+    /// `nil` unless the store and this Mac's identity both loaded: pairing
+    /// needs somewhere to store the device and a key for the QR code.
+    private(set) var pairing: PairingService?
+    /// Runs only while the Link New Device screen is open.
+    private(set) var pairingListener: PairingListener?
+    private(set) var connections: DeviceConnections?
+    private var discovery: DeviceDiscovery?
+    private(set) var storageError: String?
+
+    /// Keeps its list while a phone is away.
+    let downloads = DownloadManager()
+    let navigation = Navigation()
+    /// The launch animation is shown once, not each time the window opens.
+    var showsSplash = true
+
+    @ObservationIgnored private(set) var banners: BannerCenter?
+    /// Opens the window, or brings it to the front. Only a view can do that, so one sets it.
+    @ObservationIgnored var showWindow: () -> Void = {}
+    @ObservationIgnored private var wakefulness: (any NSObjectProtocol)?
+
+    var devices: [LinkedDevice] { connections?.devices ?? store?.devices ?? [] }
+    /// macOS does not let the app look for devices.
+    var isNetworkBlocked: Bool { discovery?.isBlocked ?? false }
+
+    /// Does nothing if they run already. After a failure, it tries again.
+    func start() {
+        guard connections == nil else { return }
+        do {
+            let store = try TrustedDeviceStore.openDefault()
+            self.store = store
+            // Created on first launch and kept in the Keychain.
+            let identities = DeviceIdentityManager()
+            let identity = try identities.loadOrCreateIdentity()
+            let service = PairingService(deviceStore: store, localPublicKey: identity.publicKeyData)
+            let noiseIdentity = try identities.noiseIdentity()
+            let thisMac = DeviceDescription.thisMac()
+            let exchange = PairingExchange(service: service, identity: noiseIdentity, thisMac: thisMac)
+            pairingListener = PairingListener(handle: exchange.run)
+            pairing = service
+            let discovery = DeviceDiscovery(store: store)
+            self.discovery = discovery
+            let connections = DeviceConnections(store: store, thisMac: thisMac, endpoints: discovery.endpoints) { publicKey, endpoint in
+                try await .initiate(on: TCPConnection(to: endpoint), identity: noiseIdentity, remotePublicKey: publicKey)
+            }
+            self.connections = connections
+            storageError = nil
+            run(discovery, connections)
+        } catch {
+            storageError = error.localizedDescription
+        }
+    }
+
+    /// The window was closed. Nobody can compare the codes any more, and no
+    /// phone may connect without the user seeing it.
+    func windowClosed() {
+        navigation.isInFront = false
+        navigation.isLinking = false
+        pairing?.cancelPairing()
+        pairingListener?.stop()
+    }
+
+    /// The app quits.
+    func stop() async {
+        downloads.discardUnfinished()
+        await banners?.removeAll()
+    }
+
+    private func run(_ discovery: DeviceDiscovery, _ connections: DeviceConnections) {
+        let banners = BannerCenter(
+            system: SystemBanners(), connections: connections, watchedDeviceId: { [navigation] in navigation.watchedDeviceId },
+            onOpen: { [weak self] id in
+                self?.navigation.openNotifications(of: id)
+                self?.showWindow()
+            }
+        )
+        self.banners = banners
+        Task { await discovery.run() }
+        Task { await connections.run() }
+        Task { await banners.run() }
+        Task {
+            await downloads.run(from: DownloadSource(
+                sessions: { connections.openSessions },
+                list: { id, path, page throws(FileListError) in try await connections.files(on: id, in: path, page: page) },
+                fetch: { id, path, offset, receiver throws(FileTransferError) in
+                    try await connections.download(path, on: id, from: offset, to: receiver)
+                }
+            ))
+        }
+        Task { [weak self] in
+            for await isConnected in Observations({ !connections.openSessions.isEmpty }) { self?.stayAwake(isConnected) }
+        }
+    }
+
+    /// Without a window, macOS slows an app down (App Nap), and the phone would
+    /// miss the heartbeat. The Mac itself may still go to sleep.
+    private func stayAwake(_ isNeeded: Bool) {
+        if isNeeded, wakefulness == nil {
+            wakefulness = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Connected to a phone")
+        } else if !isNeeded, let activity = wakefulness {
+            ProcessInfo.processInfo.endActivity(activity)
+            wakefulness = nil
+        }
+    }
+}

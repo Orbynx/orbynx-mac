@@ -1,0 +1,29 @@
+import Foundation
+import Testing
+@testable import orbynx_mac
+
+@Suite("Navigation")
+struct NavigationTests {
+    @Test func notificationsAreWatchedOnlyInFront() {
+        let navigation = Navigation()
+        navigation.isLinking = true
+        navigation.openNotifications(of: "phone")
+        #expect(navigation.watchedDeviceId == nil, "the window is not in front")
+        navigation.isInFront = true
+        #expect(navigation.watchedDeviceId == "phone")
+        navigation.isLinking = true
+        #expect(navigation.watchedDeviceId == nil)
+        navigation.isLinking = false
+        navigation.page = .files
+        #expect(navigation.watchedDeviceId == nil)
+    }
+
+    @Test func theMenuSaysWhatADeviceDoes() {
+        var device = LinkedDevice(id: "p", name: "Pixel", model: "", platform: "", kind: .phone, fingerprint: "", pairedAt: .now, lastConnectedAt: nil)
+        device.battery = .init(level: 82, state: .discharging)
+        #expect(MenuBarView.summary(of: device, notifications: 1) == "Offline, 1 notification")
+        device.status = .connected
+        #expect(MenuBarView.summary(of: device, notifications: 12) == "Connected, 82%, 12 notifications")
+        #expect(MenuBarView.summary(of: device, notifications: 0) == "Connected, 82%")
+    }
+}

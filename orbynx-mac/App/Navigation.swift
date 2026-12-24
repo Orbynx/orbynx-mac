@@ -1,0 +1,21 @@
+import Observation
+
+/// What the window shows. It outlives the window, so that it opens where the
+/// user left it, and a banner can choose the page before there is a window.
+@Observable
+final class Navigation {
+    /// The device being shown. `nil`, or a device that is gone, shows the list.
+    var deviceId: String?
+    var page = DevicePage.dashboard
+    /// Whether the Link New Device screen is open.
+    var isLinking = false
+    /// The window is in front of all others.
+    var isInFront = false
+
+    /// The device whose notifications the user is looking at.
+    var watchedDeviceId: String? { isInFront && !isLinking && page == .notifications ? deviceId : nil }
+
+    func openNotifications(of deviceId: String) {
+        (self.deviceId, page, isLinking) = (deviceId, .notifications, false)
+    }
+}
