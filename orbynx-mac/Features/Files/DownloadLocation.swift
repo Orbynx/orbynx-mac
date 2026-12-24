@@ -1,9 +1,8 @@
 import Foundation
 import Observation
 
-/// Where files from phones will be saved. The user can change it.
-///
-/// Downloading isn't built yet. Until then this only remembers the choice.
+/// Where files from phones are saved. The user can change it, which is for the
+/// next downloads only.
 @Observable
 final class DownloadLocation {
     static let shared = DownloadLocation()

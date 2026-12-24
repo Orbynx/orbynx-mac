@@ -14,6 +14,12 @@
 	     loopback test client now, and reconnecting to a trusted device later. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- The default download folder, ~/orbynx/downloads (DownloadLocation). The sandbox
+	     keeps the app out of the rest of the home folder. -->
+	<key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
+	<array>
+		<string>/orbynx/</string>
+	</array>
 	<!-- Remembers the download folder that the user picked (DownloadLocation). -->
 	<key>com.apple.security.files.bookmarks.app-scope</key>
 	<true/>
