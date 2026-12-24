@@ -229,7 +229,7 @@ No architecture, language, library, or implementation strategy is mandatory unle
 
 Read this section before you change a module. Update it in the same change whenever a module gains, loses or changes a responsibility or a cross-platform contract.
 
-**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx is open on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and sidebar pages for the planned features, which say that they aren't available yet. The phone publishes both through the session. The Files page browses the phone's folders and selects files. Downloading them isn't built yet: the buttons are there, and Download says so. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
+**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx is open on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and sidebar pages for the planned features, which say that they aren't available yet. The phone publishes both through the session. The Files page browses the phone's folders, selects files and folders, and downloads them. Its download manager can pause, resume, cancel and open them. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
 
 `docs/orbynx-android-AGENTS.md` is a copy of `../orbynx-android/AGENTS.md`, which is the one to edit. Copy it here again after changing it.
 
@@ -292,7 +292,7 @@ Sessions after pairing are in Devices (`DeviceSession`). The trusted-device stor
 | `Messages/BatteryStatus.swift` | A phone's battery, and its validation. |
 | `Messages/ScreenTime.swift` | A phone's screen time, and its validation. |
 | `Messages/Page.swift` | `PageRequest` and `Page<Item>`: how a long list is asked for and sent in parts. For every feature that lists something. |
-| `Messages/FileMessages.swift` | The request for a folder, its two answers, and `FileEntry` with its validation. |
+| `Messages/FileMessages.swift` | The request for a folder, its two answers, and `FileEntry` with its validation. Also the request for a file and the parts of its answer. |
 | `Transport/TCPConnection.swift` | One `NWConnection` carrying frames: `start`, `send`, `receive(timeout:)`, `close`. Inbound from `TCPListener`, or outbound with `init(host:port:)` or `init(to:)` for a Bonjour service. |
 | `Transport/TCPListener.swift` | One `NWListener`: `start()` returns the bound port, accepted connections arrive on `connections`, `stop()`. Local-link peers only by default. |
 | `Transport/MessageFrame.swift` | The 2-byte length-prefixed frame format on TCP (shared contract below). |
@@ -313,7 +313,7 @@ frame = length (2 bytes, unsigned big-endian) || payload (length bytes)
 Contract Android must match (secure channel):
 
 - Protocol: `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-noise` on both platforms. The phone is the initiator and knows the Mac's long-term key in advance. Each Noise message is one TCP frame.
-- After the three handshake messages, each frame is one encrypted `PeerMessage`: type (1 byte) || JSON body.
+- After the three handshake messages, each frame is one encrypted `PeerMessage`: type (1 byte) || JSON body. Only `fileData` has bytes instead of JSON.
 
 | Type | Message | Direction | Body |
 |---|---|---|---|
@@ -333,6 +333,12 @@ Contract Android must match (secure channel):
 | `17` | `listFiles` | Mac → phone | `{"id", "path", "page": {"limit", "cursor"}}` |
 | `18` | `files` | phone → Mac | `{"id", "page": {"items": [<entry>], "next", "total"}}` |
 | `19` | `filesFailed` | phone → Mac | `{"id", "reason"}` |
+| `1A` | `downloadFile` | Mac → phone | `{"id", "path", "offset"}` |
+| `1B` | `fileStart` | phone → Mac | `{"id", "size", "modified"}` |
+| `1C` | `fileData` | phone → Mac | id (4 bytes, big-endian) \|\| 1 to 65,514 bytes of the file |
+| `1D` | `fileEnd` | phone → Mac | `{"id"}` |
+| `1E` | `downloadFailed` | phone → Mac | `{"id", "reason"}` |
+| `1F` | `cancelDownload` | Mac → phone | `{"id"}` |
 
 - `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
 - `subscribe`: the phone sends the current value of each topic at once, and again whenever it changes. A new `subscribe` replaces the last one, so sending it again refreshes. Unknown topics are ignored. The phone publishes nothing before it.
@@ -343,7 +349,14 @@ Contract Android must match (secure channel):
   - `limit` is 1 to 200. `cursor` is missing for the first page, and otherwise the `next` of the page before, unchanged. Only the phone knows what it means. A page can have fewer items than `limit` and still have a `next`. `next` is missing on the last page. `total` counts the whole folder.
   - `<entry>` is `{"name", "kind", "modified", "size", "type", "items"}`. `kind` is `folder` or `file`, and `modified` is in Unix seconds. Files have `size` in bytes, and `type` (MIME) if it is known. Folders have `items`, how many entries they have, if they can be read. Folders come first, then files, both by name. Hidden files are left out.
   - `reason` is `noAccess` (the phone's user has not allowed it), `notFound` or `unreadable`. The Mac reads an unknown reason as `unreadable`.
-- `01` to `06` are for pairing, `10` to `19` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
+- Downloads: the phone answers each `downloadFile` with `fileStart`, `fileData` until the file is complete, and `fileEnd`. At any point, `downloadFailed` can come instead of the rest.
+  - `path` follows the rules of `listFiles`, but names a file. `offset` is how many bytes the Mac has already, and 0 for a new download. `fileStart` always has the size of the whole file, and `modified` in Unix seconds. The bytes from `offset` to `size` follow, without gaps.
+  - The phone sends one file after the other, in the order they were asked for. The Mac may have 16 open requests. More, or an id that is open already, ends the session. Other messages can come between the parts.
+  - The Mac continues a file only if `size` and `modified` are the same as before. Otherwise it cancels and starts over from 0.
+  - `cancelDownload` has no answer. Parts that were on their way still arrive, and the Mac ignores them. The phone ignores a cancel for a file that is over.
+  - `reason` is `noAccess`, `notFound`, `unreadable`, or `changed`: the file changed while it was sent, or is shorter than `offset`. The Mac reads an unknown reason as `unreadable`.
+  - Golden vector: `1c 01 02 03 05 68 65 6c 6c 6f` is `hello` for id `0x01020305`.
+- `01` to `06` are for pairing, `10` to `1F` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
 - Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
 
 Secure channel invariants:
@@ -456,9 +469,11 @@ Not implemented yet:
 | `ThisMac.swift` | `DeviceDescription.thisMac()`: what phones are told about this Mac. The id is random, kept in user defaults under `orbynx.installation-id`. |
 | `LinkedDevice.swift` | Read-only UI snapshot of a trusted device, plus its live status, when it was last seen, and its last battery status and screen time. |
 | `Session/DeviceDiscovery.swift` | Finds where linked phones are with Bonjour (`@Observable`, MainActor): `endpoints(of:)`. |
-| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `files`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
+| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `files`, `download`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
 | `Session/FileListError.swift` | Why a folder could not be listed. |
-| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, `refresh` asks for new reports, and `files` for one page of a folder. |
+| `Session/FileTransfers.swift` | The files on their way in one session, and `FileReceiver`, which takes their content. Checks that each gets exactly the announced bytes. |
+| `Session/FileTransferError.swift` | Why a file could not be downloaded. |
+| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, `refresh` asks for new reports, `files` for one page of a folder, and `download` for a file. |
 | `DevicesView.swift` | The first screen: a card for each linked device, and Link New Device. Also `DeviceTile`, and `NoDevicesView`, shown while no device is linked. |
 | `StatusDot.swift` | The title and color of a status, and its dot. |
 | `BatteryGlyph.swift` | The words and color for a `BatteryStatus`, and its small icon for the list and the sidebar. |
@@ -499,6 +514,11 @@ File request invariants:
 - Each request ends: with its answer, after 15 s, or with the session. An answer that nobody waits for is ignored.
 - An answer outside the contract ends the session, like a report.
 
+File transfer invariants:
+- Messages are received and files are written off the main actor. While a part is written, nothing more is read, so TCP slows the phone down to the speed of the disk.
+- `FileTransfers` never calls a receiver under its lock: a slow disk must not hold up a cancel on the main actor. So a receiver can get one last part after its transfer is over.
+- A phone that sends more or fewer bytes than announced ends the session. A disk that fails ends only that download, and the phone is told to stop.
+
 Not implemented yet:
 - Renaming a device.
 
@@ -516,14 +536,19 @@ Not implemented yet:
 
 | File | Responsibility |
 |---|---|
-| `FilesView.swift` | The Files page of one device: header, breadcrumbs, the folder, the selection bar. |
+| `FilesView.swift` | The Files page of one device: header with the downloads button, breadcrumbs, the folder, the selection bar. |
 | `FileBrowser.swift` | The model (`@Observable`, MainActor): where the user is (`path`), the folder being shown (`listing`), its pages, the folders above it, and the selection. |
 | `FileGrid.swift` | The cards of a folder, or why there are none. Loads the next page when its end comes into view. |
 | `FileCard.swift` | One file or folder: open, select, info. |
 | `FileInfoView.swift`, `FileText.swift` | The details of an entry, and their words. |
 | `FileIcon.swift`, `FileCategory.swift` | The drawn icons, and which type a file has. |
 | `SelectionBar.swift` | The number and size of the selection, Download, and the menu for the download folder. |
-| `DownloadLocation.swift` | Where downloads will be saved: `~/orbynx/downloads`, or a folder the user picked, kept as a bookmark in user defaults (`orbynx.download-location`). |
+| `DownloadLocation.swift` | Where downloads are saved: `~/orbynx/downloads`, or a folder the user picked, kept as a bookmark in user defaults (`orbynx.download-location`). |
+| `Downloads/DownloadManager.swift` | Every download since the app was opened (`@Observable`, MainActor), from all phones: `start`, `pause`, `resume`, `cancel`, `remove`, `clear`, `open`, `reveal`. Decides which ones run. `RootView` owns the only one. |
+| `Downloads/Download.swift` | One file, or one folder with everything in it: its state, progress and speed, and how it is loaded. Also `DownloadSource`, what it needs from the phones. |
+| `Downloads/FileWriter.swift` | Writes one file for one attempt. `FilePart` is what the next attempt needs. |
+| `Downloads/PartialItem.swift` | The unfinished file or folder on the disk, access to its folder, and `LocalName`, which makes safe and free names. |
+| `Downloads/DownloadsButton.swift`, `Downloads/DownloadsView.swift`, `Downloads/DownloadText.swift` | The button with its progress ring (⇧⌘J), the list in its popover, and their words. A click on a finished download opens it, and one on its icon shows it in Finder. |
 
 Invariants:
 - Names and paths are private: they stay in memory, are never logged, and are forgotten with the device.
@@ -535,8 +560,22 @@ Invariants:
 - A selection belongs to one folder. Select All selects only what is loaded.
 - Never put `opacity` on a button that lies on another one. Partly transparent, it lets clicks through, and the mark of a folder would open it.
 
+Download invariants:
+- An unfinished download is called `<name>.orbynxdownload` and gets its real name at the end. It never replaces a file: a taken name gets a number.
+- `PartialItem` deletes itself unless it is finished: after a cancel, when the device is removed, when the window closes and when the app quits. The list is not saved either, because names are private.
+- Names come from the phone. Use `LocalName.safe` for everything that is written, and keep the phone's name for asking.
+- One `FileWriter` for each attempt, so that a late part never ends up in the next one.
+- At most 3 downloads run for each phone, with 4 requests for each folder. Together that must stay below `FileDownloadRequest.maxOpen`.
+- After a lost connection, downloads go on by themselves. If the session ends twice without anything having arrived, they fail: a phone app that doesn't know downloads ends it each time it is asked.
+- Each run of a download remembers its session (`DeviceConnections.openSessions`). It can end after the phone is back, and must not take the new session for the lost one: then it would wait forever.
+- A connected phone that sends nothing for 30 s fails its downloads. That is counted in ticks, not with a clock, because a clock goes on while the Mac sleeps.
+- What the user does sets the state at once, and the task ends later. So a task never changes a state that is no longer running, except to `finished`.
+- A folder goes on without files that can't be read, and says how many it left out.
+- The sandbox marks everything as downloaded (`com.apple.quarantine`), so Gatekeeper checks programs before they open.
+- Views with wrapping text in a popover need a fixed height. Otherwise the window can try sizes forever, and the app crashes.
+
 Not implemented yet:
-- Downloading. The sandbox can't write to `~/orbynx/downloads` without another entitlement or the user picking it. A folder the user picked works through its bookmark.
+- Sending files to the phone.
 
 ### Appearance (`orbynx-mac/Features/Appearance/`)
 
@@ -548,7 +587,7 @@ Not implemented yet:
 
 | File | Responsibility |
 |---|---|
-| `RootView.swift` | Splash, then `HomeView`. Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery` and `DeviceConnections`. The last two run while the window is open. |
+| `RootView.swift` | Splash, then `HomeView`. Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery`, `DeviceConnections` and `DownloadManager`. The last three run while the window is open. |
 | `HomeView.swift` | The sidebar, and next to it the list of devices, a page of one device, or Link New Device. Takes plain values, so it can be previewed and tested without services. Remembers the open sidebar in user defaults (`orbynx.sidebar-open`). |
 | `Sidebar.swift` | The logo (opens and closes the sidebar, ⌃⌘S), Devices (⌘0), the device being shown with its battery and the list of others, its pages (⌘1 to ⌘8) and Themes (⇧⌘T). Closed, it is a rail of icons, and the logo turns into the open icon while the pointer is over it. |
 | `DevicePage.swift` | The pages of one device. Only Dashboard and Files are `isAvailable`. A new feature gets its own `Features/<Name>/` folder and is shown by `HomeView`. |
@@ -611,6 +650,8 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-23: Phones publish, and Macs subscribe by topic.** *Rationale:* a phone never sends something that the Mac doesn't know, so the phone app can be updated first. The other way round fails: a phone app older than `subscribe` closes the session, so update the phone first.
 - **2026-12-23: Screen time is the phone's data.** The phone's user allows it in the Android settings, and the Mac keeps it in memory only. *Rationale:* which apps someone uses is private.
 - **2026-12-23: Long lists are sent in pages, and only the phone knows what a cursor means.** *Rationale:* a message has at most 65 KB. The phone continues after the last name, so files that come or go while someone browses never skip or repeat others. `Page` is generic, so photos and messages can use it.
+- **2026-12-24: Files travel in the open Noise session**, in parts of 60 KB between the other messages. Asked for by the user. *Rationale:* it is encrypted and proves both devices already. A second connection would need its own handshake and trust.
+- **2026-12-24: The app may write to `~/orbynx/`**, with a sandbox exception for that folder only (`temporary-exception.files.home-relative-path.read-write`). *Rationale:* the user decided on that folder as the default, and without the exception everyone would have to pick it first. The App Store asks for a reason for such exceptions.
 - **2026-12-23: Downloads will go to `~/orbynx/downloads`, unless the user picks another folder.** Decided by the user.
 - **2026-12-24: Six dark palettes next to the four light ones**, on both apps. Asked for by the user. The user picks one, and it sets the appearance of the window; the dark mode of macOS changes nothing.
 - **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.
