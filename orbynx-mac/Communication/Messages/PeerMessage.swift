@@ -50,10 +50,30 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     /// Mac → phone: stop sending a file. Without an answer.
     case cancelDownload(id: Int)                                 // 0x1F
 
+    /// phone → Mac, if subscribed: which notifications exist now. One
+    /// `notificationPosted` for each follows.
+    case notificationSync(NotificationSync)                      // 0x20
+    case notificationPosted(PhoneNotification)                   // 0x21 phone → Mac: new or changed
+    case notificationsRemoved([String])                          // 0x22 phone → Mac
+
+    /// Mac → phone. The phone answers each with `notificationResult`. Only
+    /// after `notificationSync`: an older phone doesn't know them, and would
+    /// close the session.
+    case clearNotifications(ClearNotifications)                  // 0x23
+    case pressNotification(PressNotification)                    // 0x24
+    case snoozeNotification(SnoozeNotification)                  // 0x25
+    case notificationResult(NotificationResult)                  // 0x26 phone → Mac
+
+    /// Mac → phone. The phone answers each with `image`.
+    case loadImage(id: String)                                   // 0x27
+    case image(NotificationImage)                                // 0x28 phone → Mac
+
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
     private struct SubscribeBody: Codable { let topics: [String] }
     private struct FileIdBody: Codable { let id: Int }
+    private struct NotificationIdsBody: Codable { let ids: [String] }
+    private struct ImageIdBody: Codable { let id: String }
 
     func encoded() throws -> Data {
         let json = JSONEncoder()
@@ -81,6 +101,15 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .fileEnd(let id): try [0x1D] + json.encode(FileIdBody(id: id))
         case .downloadFailed(let failure): try [0x1E] + json.encode(failure)
         case .cancelDownload(let id): try [0x1F] + json.encode(FileIdBody(id: id))
+        case .notificationSync(let sync): try [0x20] + json.encode(sync)
+        case .notificationPosted(let notification): try [0x21] + json.encode(notification)
+        case .notificationsRemoved(let ids): try [0x22] + json.encode(NotificationIdsBody(ids: ids))
+        case .clearNotifications(let command): try [0x23] + json.encode(command)
+        case .pressNotification(let command): try [0x24] + json.encode(command)
+        case .snoozeNotification(let command): try [0x25] + json.encode(command)
+        case .notificationResult(let result): try [0x26] + json.encode(result)
+        case .loadImage(let id): try [0x27] + json.encode(ImageIdBody(id: id))
+        case .image(let image): try [0x28] + json.encode(image)
         }
     }
 
@@ -120,6 +149,15 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x1D: self = .fileEnd(id: try json.decode(FileIdBody.self, from: body).id)
             case 0x1E: self = .downloadFailed(try json.decode(FileDownloadFailure.self, from: body))
             case 0x1F: self = .cancelDownload(id: try json.decode(FileIdBody.self, from: body).id)
+            case 0x20: self = .notificationSync(try json.decode(NotificationSync.self, from: body))
+            case 0x21: self = .notificationPosted(try json.decode(PhoneNotification.self, from: body))
+            case 0x22: self = .notificationsRemoved(try json.decode(NotificationIdsBody.self, from: body).ids)
+            case 0x23: self = .clearNotifications(try json.decode(ClearNotifications.self, from: body))
+            case 0x24: self = .pressNotification(try json.decode(PressNotification.self, from: body))
+            case 0x25: self = .snoozeNotification(try json.decode(SnoozeNotification.self, from: body))
+            case 0x26: self = .notificationResult(try json.decode(NotificationResult.self, from: body))
+            case 0x27: self = .loadImage(id: try json.decode(ImageIdBody.self, from: body).id)
+            case 0x28: self = .image(try json.decode(NotificationImage.self, from: body))
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {

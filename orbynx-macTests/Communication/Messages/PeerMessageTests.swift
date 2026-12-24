@@ -18,6 +18,26 @@ struct PeerMessageTests {
     nonisolated static let folder = FileEntry(name: "Trips", kind: .folder, modified: 1_798_000_000, items: 12)
     nonisolated static let photo = FileEntry(name: "IMG_2.jpg", kind: .file, modified: 1_798_000_001, size: 5_000_000_000, type: "image/jpeg")
 
+    nonisolated static let chatId = "00112233445566778899aabbccddeeff"
+    nonisolated static let mailId = "ffeeddccbbaa99887766554433221100"
+    nonisolated static let icon = String(repeating: "1", count: 32)
+    nonisolated static let chat = PhoneNotification(
+        id: chatId, revision: "0123456789abcdef", app: .init(id: "com.example.chat", name: "Chat", icon: icon),
+        title: "Maya", text: "See you at 7?", avatar: String(repeating: "2", count: 32),
+        messages: [
+            .init(sender: "Maya", text: "See you at 7? 👩‍💻", time: 1_798_100_000, mine: false),
+            .init(sender: nil, text: "Yes", time: 1_798_100_060, mine: true),
+        ],
+        time: 1_798_100_060, alerts: true, clearable: true,
+        actions: [.init(id: 0, title: "Reply", kind: .reply, choices: ["Yes", "On my way"]), .init(id: 2, title: "Mark as read", kind: .button)]
+    )
+    static let chatJSON = #"{"id":"00112233445566778899aabbccddeeff","revision":"0123456789abcdef","app":{"id":"com.example.chat","name":"Chat","icon":"11111111111111111111111111111111"},"title":"Maya","text":"See you at 7?","avatar":"22222222222222222222222222222222","messages":[{"sender":"Maya","text":"See you at 7? 👩‍💻","time":1798100000,"mine":false},{"text":"Yes","time":1798100060,"mine":true}],"time":1798100060,"alerts":true,"clearable":true,"actions":[{"id":0,"title":"Reply","kind":"reply","choices":["Yes","On my way"]},{"id":2,"title":"Mark as read","kind":"button"}]}"#
+    nonisolated static let mail = PhoneNotification(
+        id: mailId, revision: "fedcba9876543210", app: .init(id: "com.example.mail", name: "Mail"), title: "Invoice", text: "",
+        time: 1_798_100_001, alerts: false, clearable: false
+    )
+    static let mailJSON = #"{"id":"ffeeddccbbaa99887766554433221100","revision":"fedcba9876543210","app":{"id":"com.example.mail","name":"Mail"},"title":"Invoice","text":"","messages":[],"time":1798100001,"alerts":false,"clearable":false,"actions":[]}"#
+
     /// Every message, with its type byte and JSON body.
     static let vectors: [(PeerMessage, UInt8, String)] = [
         (.pairRequest(sessionId: sessionId, device: phone), 0x01, #"{"sid":"6f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b","device":\#(phoneJSON)}"#),
@@ -55,6 +75,26 @@ struct PeerMessageTests {
         (.downloadFailed(.init(id: 8, reason: .unreadable)), 0x1E, #"{"id":8,"reason":"unreadable"}"#),
         (.downloadFailed(.init(id: 8, reason: .changed)), 0x1E, #"{"id":8,"reason":"changed"}"#),
         (.cancelDownload(id: 7), 0x1F, #"{"id":7}"#),
+        (.notificationSync(.init(access: true, ids: [chatId, mailId])), 0x20, #"{"access":true,"ids":["\#(chatId)","\#(mailId)"]}"#),
+        (.notificationSync(.init(access: false, ids: [])), 0x20, #"{"access":false,"ids":[]}"#),
+        (.notificationPosted(chat), 0x21, chatJSON),
+        (.notificationPosted(mail), 0x21, mailJSON),
+        (.notificationsRemoved([chatId]), 0x22, #"{"ids":["\#(chatId)"]}"#),
+        (.clearNotifications(.init(request: 1, ids: [chatId])), 0x23, #"{"request":1,"ids":["\#(chatId)"]}"#),
+        (.pressNotification(.init(request: 2, id: chatId, revision: "0123456789abcdef", action: 0, text: "On my way")), 0x24,
+         #"{"request":2,"id":"\#(chatId)","revision":"0123456789abcdef","action":0,"text":"On my way"}"#),
+        (.pressNotification(.init(request: 3, id: chatId, revision: "0123456789abcdef", action: 2, text: nil)), 0x24,
+         #"{"request":3,"id":"\#(chatId)","revision":"0123456789abcdef","action":2}"#),
+        (.snoozeNotification(.init(request: 4, id: chatId, minutes: 60)), 0x25, #"{"request":4,"id":"\#(chatId)","minutes":60}"#),
+        (.notificationResult(.init(request: 1)), 0x26, #"{"request":1}"#),
+        (.notificationResult(.init(request: 1, failure: .noAccess)), 0x26, #"{"request":1,"failure":"noAccess"}"#),
+        (.notificationResult(.init(request: 1, failure: .gone)), 0x26, #"{"request":1,"failure":"gone"}"#),
+        (.notificationResult(.init(request: 1, failure: .changed)), 0x26, #"{"request":1,"failure":"changed"}"#),
+        (.notificationResult(.init(request: 1, failure: .locked)), 0x26, #"{"request":1,"failure":"locked"}"#),
+        (.notificationResult(.init(request: 1, failure: .failed)), 0x26, #"{"request":1,"failure":"failed"}"#),
+        (.loadImage(id: icon), 0x27, #"{"id":"\#(icon)"}"#),
+        (.image(.init(id: icon, png: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))), 0x28, #"{"id":"\#(icon)","png":"iVBORw0KGgo="}"#),
+        (.image(.init(id: icon, png: nil)), 0x28, #"{"id":"\#(icon)"}"#),
     ]
 
     private func bytes(_ type: UInt8, _ body: String) -> Data { [type] + Data(body.utf8) }
@@ -97,13 +137,20 @@ struct PeerMessageTests {
         #expect(try PeerMessage(decoding: bytes(0x1E, #"{"id":1,"reason":"new"}"#)) == .downloadFailed(.init(id: 1, reason: .unreadable)))
     }
 
+    @Test func readsAnUnknownNotificationFailureAndAction() throws {
+        #expect(try PeerMessage(decoding: bytes(0x26, #"{"request":1,"failure":"new"}"#)) == .notificationResult(.init(request: 1, failure: .failed)))
+        let json = Self.chatJSON.replacing(#""kind":"button""#, with: #""kind":"new""#)
+        guard case .notificationPosted(let posted) = try PeerMessage(decoding: bytes(0x21, json)) else { return #expect(Bool(false)) }
+        #expect(posted.actions.map(\.kind) == [.reply, .unknown])
+    }
+
     /// A newer phone may know more states and sources.
     @Test func readsAnUnknownBatteryStateAndSource() throws {
         #expect(try PeerMessage(decoding: bytes(0x15, #"{"level":5,"state":"new","source":"new"}"#)) == .battery(.init(level: 5, state: .unknown)))
     }
 
     @Test(arguments: [
-        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x20, ""), (0xFF, ""), // unknown types
+        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x29, ""), (0xFF, ""), // unknown types
         (0x01, ""), (0x01, "{}"), (0x01, "not json"),
         (0x01, #"{"sid":"not-a-uuid","device":\#(phoneJSON)}"#),
         (0x01, #"{"sid":"6F1E2D3C-4B5A-4978-8A6B-5C4D3E2F1A0B","device":\#(phoneJSON)}"#), // uppercase
@@ -124,6 +171,26 @@ struct PeerMessageTests {
         (0x1D, ""), (0x1D, "{}"),
         (0x1E, ""), (0x1E, #"{"id":1}"#),
         (0x1F, ""), (0x1F, #"{"id":null}"#),
+        (0x20, ""),
+        (0x20, #"{"access":true}"#),
+        (0x21, ""),
+        (0x21, #"{"id":"a"}"#),
+        (0x21, #"{"id":"ffeeddccbbaa99887766554433221100","revision":"fedcba9876543210","app":{"id":"com.example.mail","name":"Mail"},"text":"","messages":[],"time":1798100001,"alerts":false,"clearable":false,"actions":[]}"#),
+        (0x21, #"{"id":"ffeeddccbbaa99887766554433221100","revision":"fedcba9876543210","app":{"id":"com.example.mail","name":null},"title":"Invoice","text":"","messages":[],"time":1798100001,"alerts":false,"clearable":false,"actions":[]}"#),
+        (0x22, ""),
+        (0x22, #"{}"#),
+        (0x23, ""),
+        (0x23, #"{"request":1}"#),
+        (0x24, ""),
+        (0x24, #"{"request":1,"id":"a","revision":"b"}"#),
+        (0x25, ""),
+        (0x25, #"{"request":1,"id":"a","minutes":"x"}"#),
+        (0x26, ""),
+        (0x26, #"{}"#),
+        (0x27, ""),
+        (0x27, #"{}"#),
+        (0x28, ""),
+        (0x28, #"{}"#),
     ] as [(UInt8, String)])
     func refusesMalformedMessages(type: UInt8, body: String) {
         #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: bytes(type, body)) }
