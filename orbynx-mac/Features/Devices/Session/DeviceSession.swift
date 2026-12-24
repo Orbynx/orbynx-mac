@@ -11,6 +11,9 @@ final class DeviceSession {
     enum Report: Equatable {
         case battery(BatteryStatus)
         case screenTime(ScreenTime)
+        case notificationSync(NotificationSync)
+        case notificationPosted(PhoneNotification)
+        case notificationsRemoved([String])
     }
 
     /// Tells it apart from earlier sessions with the same phone.
@@ -27,6 +30,23 @@ final class DeviceSession {
     /// Who waits for the answer to each request for a folder, by its id.
     private var fileRequests: [Int: CheckedContinuation<Result<Page<FileEntry>, FileListError>, Never>] = [:]
     private var lastFileRequest = 0
+
+    /// A picture of a notification. Without `data`, the phone has it no more.
+    struct Picture {
+        let data: Data?
+    }
+
+    /// Who waits for the result of each command, by its request number.
+    private var commands: [Int: CheckedContinuation<Result<Void, NotificationActionError>, Never>] = [:]
+    private var lastCommand = 0
+    /// Who waits for each picture, by its id.
+    private var pictures: [String: CheckedContinuation<Result<Picture, NotificationActionError>, Never>] = [:]
+    /// Commands and pictures that the phone has not answered. It also counts
+    /// those that nobody waits for any more, because the phone does too.
+    private var openRequests = 0
+    /// Those that would be too many at once.
+    private var waitingRequests: [PeerMessage] = []
+
     /// The files on their way. Handled off the main actor.
     private let transfers: FileTransfers
     private var lastTransfer = 0
@@ -80,6 +100,8 @@ final class DeviceSession {
             isOver = true
             transfers.end()
             for id in fileRequests.keys { answerFileRequest(id, with: .failure(.disconnected)) }
+            for id in commands.keys { answerCommand(id, with: .failure(.disconnected)) }
+            for id in pictures.keys { answerPicture(id, with: .failure(.disconnected)) }
         }
         self.onReport = onReport
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -118,6 +140,15 @@ final class DeviceSession {
         case .screenTime(let screenTime) where screenTime.isValid: onReport(.screenTime(screenTime))
         case .files(let list) where list.isValid: answerFileRequest(list.id, with: .success(list.page))
         case .filesFailed(let failure): answerFileRequest(failure.id, with: .failure(FileListError(failure.reason)))
+        case .notificationSync(let sync) where sync.isValid: onReport(.notificationSync(sync))
+        case .notificationPosted(let notification) where notification.isValid: onReport(.notificationPosted(notification))
+        case .notificationsRemoved(let ids): onReport(.notificationsRemoved(ids))
+        case .notificationResult(let result):
+            requestAnswered()
+            answerCommand(result.request, with: result.failure.map { .failure(.init($0)) } ?? .success(()))
+        case .image(let image) where image.isValid:
+            requestAnswered()
+            answerPicture(image.id, with: .success(.init(data: image.png)))
         case .notLinked: throw Failure.notLinked
         default: throw SecureChannelError.unexpectedMessage
         }
@@ -152,6 +183,61 @@ final class DeviceSession {
     /// Does nothing if nobody waits any more: the answer came after the deadline.
     private func answerFileRequest(_ id: Int, with result: Result<Page<FileEntry>, FileListError>) {
         fileRequests.removeValue(forKey: id)?.resume(returning: result)
+    }
+
+    /// Asks the phone to do something with its notifications, and waits until it
+    /// has. Needs `run`, and a phone that has sent a `notificationSync`: an
+    /// older one would end the session.
+    ///
+    /// - Parameter command: makes the message for a request number.
+    func perform(timeout: Duration = .seconds(15), _ command: (Int) -> PeerMessage) async throws(NotificationActionError) {
+        guard !isOver else { throw .disconnected }
+        lastCommand += 1
+        let id = lastCommand
+        let message = command(id)
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            answerCommand(id, with: .failure(.timedOut))
+        }
+        defer { deadline.cancel() }
+        try await withCheckedContinuation { continuation in
+            commands[id] = continuation
+            request(message)
+        }.get()
+    }
+
+    /// Asks the phone for a picture of a notification. The same rules as for
+    /// `perform`. Ask for each only once at a time.
+    func picture(_ id: String, timeout: Duration = .seconds(15)) async throws(NotificationActionError) -> Picture {
+        guard !isOver, pictures[id] == nil else { throw .disconnected }
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            answerPicture(id, with: .failure(.timedOut))
+        }
+        defer { deadline.cancel() }
+        return try await withCheckedContinuation { continuation in
+            pictures[id] = continuation
+            request(.loadImage(id: id))
+        }.get()
+    }
+
+    private func answerCommand(_ id: Int, with result: Result<Void, NotificationActionError>) {
+        commands.removeValue(forKey: id)?.resume(returning: result)
+    }
+
+    private func answerPicture(_ id: String, with result: Result<Picture, NotificationActionError>) {
+        pictures.removeValue(forKey: id)?.resume(returning: result)
+    }
+
+    private func request(_ message: PeerMessage) {
+        guard openRequests < NotificationResult.maxOpen else { return waitingRequests.append(message) }
+        openRequests += 1
+        queue.yield(message)
+    }
+
+    private func requestAnswered() {
+        openRequests = max(0, openRequests - 1)
+        if !waitingRequests.isEmpty { request(waitingRequests.removeFirst()) }
     }
 
     /// Asks the phone for a file, and hands its content to `receiver` as it

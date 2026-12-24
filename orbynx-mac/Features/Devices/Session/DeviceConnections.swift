@@ -20,6 +20,12 @@ final class DeviceConnections {
     /// The last reports of each phone. Kept after it leaves, but never saved.
     private var reports: [String: Reports] = [:]
 
+    /// By device id. Not in `LinkedDevice`: every new notification would draw
+    /// everything again that shows a device.
+    @ObservationIgnored private var inboxes: [String: NotificationInbox] = [:]
+    /// From the notifications of every device, also while no page shows them.
+    @ObservationIgnored var onNews: (_ deviceId: String, NotificationInbox.News) -> Void = { _, _ in }
+
     /// The task that connects to each phone and holds its session, by device
     /// id. It is cancelled before another one starts, and never during a session.
     @ObservationIgnored private var attempts: [String: Attempt] = [:]
@@ -98,13 +104,23 @@ final class DeviceConnections {
         try store.revoke(deviceId: id)
         removedThisMac.remove(id)
         reports[id] = nil
+        inboxes.removeValue(forKey: id)?.forget()
         // A running attempt notices by itself, also in the middle of connecting.
         sessions[id]?.unlink()
     }
 
-    /// Asks a connected device for its current battery and screen time.
+    /// Asks a connected device for its current battery, screen time and notifications.
     func refresh(_ id: String) {
         sessions[id]?.subscribe()
+    }
+
+    /// The notifications of a linked device. Always the same one, until the device is removed.
+    func inbox(of id: String) -> NotificationInbox {
+        if let inbox = inboxes[id] { return inbox }
+        let inbox = NotificationInbox()
+        inbox.onNews = { [weak self] in self?.onNews(id, $0) }
+        inboxes[id] = inbox
+        return inbox
     }
 
     /// One page of a folder on a connected device. Never saved, like the reports.
@@ -215,9 +231,11 @@ final class DeviceConnections {
             removedThisMac.remove(id)
             // The session works without this. Saving fails only if the disk does, and pairing reports that.
             try? store.recordConnection(deviceId: id, details: session.phone)
+            inbox(of: id).connected(session)
             session.subscribe()
         }
         defer {
+            inboxes[id]?.disconnected(session)
             if sessions[id] === session {
                 sessions[id] = nil
                 // When it was last there. It may be removed by now.
@@ -230,6 +248,9 @@ final class DeviceConnections {
             switch report {
             case .battery(let status): reports[id, default: Reports()].battery = status
             case .screenTime(let screenTime): reports[id, default: Reports()].screenTime = screenTime
+            case .notificationSync(let sync): inbox(of: id).sync(sync)
+            case .notificationPosted(let notification): inbox(of: id).post(notification)
+            case .notificationsRemoved(let ids): inbox(of: id).remove(ids)
             }
         }
     }

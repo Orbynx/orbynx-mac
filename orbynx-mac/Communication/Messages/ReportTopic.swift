@@ -2,4 +2,5 @@
 nonisolated enum ReportTopic: String, CaseIterable, Sendable {
     case battery
     case screenTime
+    case notifications
 }

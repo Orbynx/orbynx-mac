@@ -244,6 +244,26 @@ final class DeviceConnectionsTests {
         #expect(device != nil && device?.battery == nil)
     }
 
+    @Test func theInboxOfAPhoneStaysUntilItIsRemoved() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.reports = [
+            .notificationSync(.init(access: true, ids: [PeerMessageTests.mailId])), .notificationPosted(PeerMessageTests.mail),
+        ]
+        try phone.link(in: store)
+        bonjour.listed["phone-1"] = [phone.endpoint]
+        let inbox = connections.inbox(of: "phone-1")
+        try await eventually("there") { inbox.isConnected && inbox.notifications == [PeerMessageTests.mail] }
+        phone.session?.close()
+        try await eventually("gone") { !inbox.isConnected }
+        try await eventually("back") { inbox.isConnected && phone.session != nil }
+        #expect(connections.inbox(of: "phone-1") === inbox)
+
+        try connections.unlink("phone-1")
+        #expect(inbox.notifications.isEmpty && inbox.access == nil)
+        #expect(connections.inbox(of: "phone-1") !== inbox)
+    }
+
     @Test func onlyAConnectedPhoneIsAskedForFiles() async throws {
         await #expect(throws: FileListError.offline) { try await connections.files(on: "phone-1", in: "", page: .init()) }
         let phone = try await connectedPhone()

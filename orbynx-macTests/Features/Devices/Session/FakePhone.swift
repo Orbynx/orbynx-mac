@@ -24,6 +24,9 @@ final class FakePhone {
     /// What it answers when it is asked for a folder.
     var answerFiles: (FileListRequest) -> [PeerMessage] = { _ in [] }
 
+    /// What it answers to a command for its notifications, or when it is asked for a picture.
+    var answerNotifications: (PeerMessage) -> [PeerMessage] = { _ in [] }
+
     /// What it answers when it is asked for a file.
     var answerDownload: (FileDownloadRequest) -> [PeerMessage] = { _ in [] }
 
@@ -49,7 +52,7 @@ final class FakePhone {
     var details: DeviceDescription { .init(id: id, name: name, model: "Google Pixel 9", os: "Android 17", kind: "phone") }
     var pings: Int { received.count { $0 == .ping } }
     var greetings: Int { received.count { if case .hello = $0 { true } else { false } } }
-    var subscriptions: Int { received.count { $0 == .subscribe(["battery", "screenTime"]) } }
+    var subscriptions: Int { received.count { $0 == .subscribe(["battery", "screenTime", "notifications"]) } }
 
     /// Links it with a Mac.
     @discardableResult
@@ -85,6 +88,11 @@ final class FakePhone {
             if message == .ping, answersPings { try await channel.send(.pong) }
             if case .subscribe = message { for report in reports { try await channel.send(report) } }
             if case .downloadFile(let request) = message { for answer in answerDownload(request) { try await channel.send(answer) } }
+            switch message {
+            case .clearNotifications, .pressNotification, .snoozeNotification, .loadImage:
+                for answer in answerNotifications(message) { try await channel.send(answer) }
+            default: break
+            }
             if case .listFiles(let request) = message { for answer in answerFiles(request) { try await channel.send(answer) } }
         }
     }
