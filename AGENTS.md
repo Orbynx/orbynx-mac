@@ -229,7 +229,7 @@ No architecture, language, library, or implementation strategy is mandatory unle
 
 Read this section before you change a module. Update it in the same change whenever a module gains, loses or changes a responsibility or a cross-platform contract.
 
-**Status (2026-12-23):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx is open on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and sidebar pages for the planned features, which say that they aren't available yet. The phone publishes both through the session. The Files page browses the phone's folders, selects files and folders, and downloads them. Its download manager can pause, resume, cancel and open them. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
+**Status (2026-12-24):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx runs on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and sidebar pages for the planned features, which say that they aren't available yet. The phone publishes both through the session. The Files page browses the phone's folders, selects files and folders, and downloads them. Its download manager can pause, resume, cancel and open them. The Notifications page shows the phone's notifications live, and can reply, press their buttons, snooze and clear them: steps 1 to 7 of `docs/notifications-plan.md` are done, and step 8, a day with a real phone, has started: the plan lists what is open. New ones also come as macOS banners, with Reply and Clear. Orbynx goes on without its window, with an icon in the menu bar, until the user quits it. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
 
 `docs/orbynx-android-AGENTS.md` is a copy of `../orbynx-android/AGENTS.md`, which is the one to edit. Copy it here again after changing it.
 
@@ -242,7 +242,7 @@ orbynx-mac/
   Communication/       how devices talk, without UI: SecureChannel
     Messages/          what they say, one file per type of content
     Transport/         TCP, frames, addresses and the Bonjour names
-  Features/<Name>/     one folder per feature (Pairing, Devices, Dashboard, Files, Appearance)
+  Features/<Name>/     one folder per feature (Pairing, Devices, Dashboard, Files, Notifications, Appearance)
   Shared/              utilities that know nothing about devices (incl. UI theme)
 Info.plist             only NSBonjourServices; Xcode generates the rest from the build settings
 orbynx-macTests/       mirrors the source folders
@@ -251,7 +251,7 @@ scripts/run.sh         builds and launches the Debug app, then follows its log (
 scripts/install.sh     installs and opens both apps: the phone over wireless debugging first, then this Mac (`--help`)
 ```
 
-- Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing, Dashboard and Files may use Devices, but Devices uses none of them.
+- Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing, Dashboard, Files and Notifications may use Devices, but Devices uses none of them.
 - What a phone sends is a message, so its type goes in `Communication/Messages`, not in the feature that shows it.
 - The default actor isolation is MainActor. Domain and crypto types are marked `nonisolated` and `Sendable`.
 - Errors use typed `throws(...)`, with one error enum per layer. Every error enum conforms to `LocalizedError`.
@@ -293,6 +293,7 @@ Sessions after pairing are in Devices (`DeviceSession`). The trusted-device stor
 | `Messages/ScreenTime.swift` | A phone's screen time, and its validation. |
 | `Messages/Page.swift` | `PageRequest` and `Page<Item>`: how a long list is asked for and sent in parts. For every feature that lists something. |
 | `Messages/FileMessages.swift` | The request for a folder, its two answers, and `FileEntry` with its validation. Also the request for a file and the parts of its answer. |
+| `Messages/NotificationMessages.swift` | A phone's notifications, the commands for them, their results and pictures, with validation. |
 | `Transport/TCPConnection.swift` | One `NWConnection` carrying frames: `start`, `send`, `receive(timeout:)`, `close`. Inbound from `TCPListener`, or outbound with `init(host:port:)` or `init(to:)` for a Bonjour service. |
 | `Transport/TCPListener.swift` | One `NWListener`: `start()` returns the bound port, accepted connections arrive on `connections`, `stop()`. Local-link peers only by default. |
 | `Transport/MessageFrame.swift` | The 2-byte length-prefixed frame format on TCP (shared contract below). |
@@ -339,6 +340,15 @@ Contract Android must match (secure channel):
 | `1D` | `fileEnd` | phone → Mac | `{"id"}` |
 | `1E` | `downloadFailed` | phone → Mac | `{"id", "reason"}` |
 | `1F` | `cancelDownload` | Mac → phone | `{"id"}` |
+| `20` | `notificationSync` | phone → Mac | `{"access", "ids"}` |
+| `21` | `notificationPosted` | phone → Mac | `<notification>` |
+| `22` | `notificationsRemoved` | phone → Mac | `{"ids"}` |
+| `23` | `clearNotifications` | Mac → phone | `{"request", "ids"}` |
+| `24` | `pressNotification` | Mac → phone | `{"request", "id", "revision", "action", "text"}` |
+| `25` | `snoozeNotification` | Mac → phone | `{"request", "id", "minutes"}` |
+| `26` | `notificationResult` | phone → Mac | `{"request", "failure"}` |
+| `27` | `loadImage` | Mac → phone | `{"id"}` |
+| `28` | `image` | phone → Mac | `{"id", "png"}` |
 
 - `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
 - `subscribe`: the phone sends the current value of each topic at once, and again whenever it changes. A new `subscribe` replaces the last one, so sending it again refreshes. Unknown topics are ignored. The phone publishes nothing before it.
@@ -356,7 +366,15 @@ Contract Android must match (secure channel):
   - `cancelDownload` has no answer. Parts that were on their way still arrive, and the Mac ignores them. The phone ignores a cancel for a file that is over.
   - `reason` is `noAccess`, `notFound`, `unreadable`, or `changed`: the file changed while it was sent, or is shorter than `offset`. The Mac reads an unknown reason as `unreadable`.
   - Golden vector: `1c 01 02 03 05 68 65 6c 6c 6f` is `hello` for id `0x01020305`.
-- `01` to `06` are for pairing, `10` to `1F` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
+- Notifications: `docs/notifications-plan.md` §4 has the shape of `<notification>`, its limits and the reasons.
+  - They come with the topic `notifications`. The Mac sends `23` to `25` and `27` only after a `notificationSync`: a phone app that doesn't know them would end the session.
+  - `notificationSync` replaces the list, and is followed by a `notificationPosted` for each id. After that, the phone sends only differences, and each notification at most once per second.
+  - The notification `id` is 32 hex characters of a hash of Android's key. `revision` is 16 hex characters of a hash of everything else except `alerts`. `actions[].id` is the action's position in the notification. The Mac doesn't show an action of an unknown `kind`.
+  - Images are PNG in Base64, at most 128 × 128 and 40,000 bytes. Their id is a hash of the content. `png` is missing if the phone has it no more.
+  - The phone answers each command once. `failure` is `noAccess`, `gone`, `changed`, `locked` or `failed`, and missing if it worked. An unknown one reads as `failed`. "Worked" means that the app on the phone has it, not that a message was delivered.
+  - A changed notification gives `changed`, so that nobody presses a button they did not see. A reply still goes through if the conversation is the same.
+  - The Mac may have 16 open requests, commands and images together. One more ends the session, and so does a command outside the contract.
+- `01` to `06` are for pairing, `10` to `28` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
 - Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
 
 Secure channel invariants:
@@ -405,7 +423,7 @@ paired, expired, failed = completed (terminal; never reusable)
 
 Service API:
 - `startPairing(endpoint:)` puts the session in `waitingForDevice`, ready for the QR code.
-- `PairingService(deviceStore:localPublicKey:)`: the service needs the trusted-device store and this Mac's identity key. `RootView` loads both first, and offers no pairing if either fails.
+- `PairingService(deviceStore:localPublicKey:)`: the service needs the trusted-device store and this Mac's identity key. `AppServices` loads both first, and offers no pairing if either fails.
 - `handleIncomingPairing(sessionId:remoteDeviceId:remotePublicKey:remoteDetails:verificationCode:)` validates the input, checks the device against the store (`checkCanTrust`) and moves the session to `verifying`. The key must be the one proven by the handshake, never one read from a message.
 - `approvePairing(sessionId:)` records that this Mac's user approved: `approved`. Nothing is stored yet. `confirmFromPhone(sessionId:)` records that the phone's user did, in any order.
 - `completePairing(sessionId:)` is for when the phone has stored this Mac. It needs both approvals, checks the time, adds the device to the store, then moves the session to `paired`.
@@ -469,16 +487,19 @@ Not implemented yet:
 | `ThisMac.swift` | `DeviceDescription.thisMac()`: what phones are told about this Mac. The id is random, kept in user defaults under `orbynx.installation-id`. |
 | `LinkedDevice.swift` | Read-only UI snapshot of a trusted device, plus its live status, when it was last seen, and its last battery status and screen time. |
 | `Session/DeviceDiscovery.swift` | Finds where linked phones are with Bonjour (`@Observable`, MainActor): `endpoints(of:)`. |
-| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `files`, `download`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
+| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `files`, `download`, `perform`, `picture`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
 | `Session/FileListError.swift` | Why a folder could not be listed. |
 | `Session/FileTransfers.swift` | The files on their way in one session, and `FileReceiver`, which takes their content. Checks that each gets exactly the announced bytes. |
 | `Session/FileTransferError.swift` | Why a file could not be downloaded. |
-| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, `refresh` asks for new reports, `files` for one page of a folder, and `download` for a file. |
+| `Session/NotificationInbox.swift` | The notifications of one phone (`@Observable`, MainActor): the list, pictures, drafts, what is happening to each, and `clear`, `undoClear`, `press`, `reply`, `snooze`. |
+| `Session/NotificationPicture.swift` | Decodes a picture from a phone safely, and finds the main color of an icon. |
+| `Session/NotificationActionError.swift` | Why a command did not work. |
+| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, `refresh` asks for new reports, `files` for one page of a folder, `download` for a file, and `inbox(of:)` for the notifications. |
 | `DevicesView.swift` | The first screen: a card for each linked device, and Link New Device. Also `DeviceTile`, and `NoDevicesView`, shown while no device is linked. |
 | `StatusDot.swift` | The title and color of a status, and its dot. |
 | `BatteryGlyph.swift` | The words and color for a `BatteryStatus`, and its small icon for the list and the sidebar. |
 
-`RootView` opens the store with `TrustedDeviceStore.openDefault()`, builds `PairingService`, `DeviceDiscovery` and `DeviceConnections` on it, and passes `connections.devices` to `HomeView`.
+`AppServices` opens the store with `TrustedDeviceStore.openDefault()`, and builds `PairingService`, `DeviceDiscovery` and `DeviceConnections` on it. `RootView` passes `connections.devices` to `HomeView`.
 
 Store invariants:
 - Views get `LinkedDevice` value snapshots, never `TrustedDevice` objects, so UI code cannot change a pinned identity. `devices` (most recently paired first) is reloaded after every write.
@@ -519,6 +540,12 @@ File transfer invariants:
 - `FileTransfers` never calls a receiver under its lock: a slow disk must not hold up a cancel on the main actor. So a receiver can get one last part after its transfer is over.
 - A phone that sends more or fewer bytes than announced ends the session. A disk that fails ends only that download, and the phone is told to stop.
 
+Notification invariants:
+- An inbox is not part of `LinkedDevice`. Otherwise every notification would draw the dashboard and its charts again.
+- Notifications, pictures and drafts stay in memory only, are never logged, and are forgotten with the device. After a lost connection, the last list stays, without actions.
+- Clearing hides at once. The phone is told 4 seconds later, unless the user takes it back: Android can't undo it. What was not cleared after all comes back.
+- `perform` and `picture` together never have more than 16 open requests, the others wait. A request that nobody waits for any more still counts until the phone answers, because the phone counts it too.
+
 Not implemented yet:
 - Renaming a device.
 
@@ -544,7 +571,7 @@ Not implemented yet:
 | `FileIcon.swift`, `FileCategory.swift` | The drawn icons, and which type a file has. |
 | `SelectionBar.swift` | The number and size of the selection, Download, and the menu for the download folder. |
 | `DownloadLocation.swift` | Where downloads are saved: `~/orbynx/downloads`, or a folder the user picked, kept as a bookmark in user defaults (`orbynx.download-location`). |
-| `Downloads/DownloadManager.swift` | Every download since the app was opened (`@Observable`, MainActor), from all phones: `start`, `pause`, `resume`, `cancel`, `remove`, `clear`, `open`, `reveal`. Decides which ones run. `RootView` owns the only one. |
+| `Downloads/DownloadManager.swift` | Every download since the app was opened (`@Observable`, MainActor), from all phones: `start`, `pause`, `resume`, `cancel`, `remove`, `clear`, `open`, `reveal`. Decides which ones run. `AppServices` owns the only one. |
 | `Downloads/Download.swift` | One file, or one folder with everything in it: its state, progress and speed, and how it is loaded. Also `DownloadSource`, what it needs from the phones. |
 | `Downloads/FileWriter.swift` | Writes one file for one attempt. `FilePart` is what the next attempt needs. |
 | `Downloads/PartialItem.swift` | The unfinished file or folder on the disk, access to its folder, and `LocalName`, which makes safe and free names. |
@@ -562,7 +589,7 @@ Invariants:
 
 Download invariants:
 - An unfinished download is called `<name>.orbynxdownload` and gets its real name at the end. It never replaces a file: a taken name gets a number.
-- `PartialItem` deletes itself unless it is finished: after a cancel, when the device is removed, when the window closes and when the app quits. The list is not saved either, because names are private.
+- `PartialItem` deletes itself unless it is finished: after a cancel, when the device is removed and when the app quits. It survives a closed window. The list is not saved either, because names are private.
 - Names come from the phone. Use `LocalName.safe` for everything that is written, and keep the phone's name for asking.
 - One `FileWriter` for each attempt, so that a late part never ends up in the next one.
 - At most 3 downloads run for each phone, with 4 requests for each folder. Together that must stay below `FileDownloadRequest.maxOpen`.
@@ -577,6 +604,34 @@ Download invariants:
 Not implemented yet:
 - Sending files to the phone.
 
+### Notifications (`orbynx-mac/Features/Notifications/`)
+
+| File | Responsibility |
+|---|---|
+| `NotificationsView.swift` | The Notifications page of one device: header with search (⌘F) and Clear All (⌘⌫), the list, Undo (⌘Z), the keyboard, and why there is nothing to show. |
+| `NotificationRows.swift` | The rows of the list, one stack for each app, and the search. No views. |
+| `NotificationCard.swift` | One notification: text or chat bubbles, buttons, snooze, clear, and its animations. |
+| `ReplyField.swift` | The suggested answers and the text field. |
+| `CardSwipe.swift` | Clearing with two fingers on the trackpad. |
+| `AppFilterBar.swift`, `NotificationIcon.swift`, `NotificationText.swift` | The apps to choose from, their icons, and the words. |
+| `BannerCenter.swift` | Which news becomes a macOS banner, when it is removed, and what its buttons do. Needs no window. Also `Banner` and the `BannerSystem` protocol, which tests replace. |
+| `SystemBanners.swift` | The real `BannerSystem`, on `UserNotifications`. No other logic. |
+
+Invariants:
+- Everything in a notification is untrusted text. Show it with `Text(verbatim:)`: no Markdown, no links.
+- `NotificationCard` gets values and is `Equatable`. Reading the inbox in it would draw every card again for each change.
+- The list gets each key before the reply field in it. Handlers must check `isTyping`, or Return, Space and ⌘⌫ act on the list while someone writes (`NotificationKeyboardTests`).
+- The ⌫ key sends U+007F. SwiftUI's `.delete` is another character and never matches it here.
+- Menus and other slow parts are made only under the pointer. Frame times with 100 notifications are in the plan (§8).
+
+Banner invariants:
+- `NotificationInbox.onNews` decides what is news: what differs from the list after it was complete once, and only what the phone draws attention to. What was there when Orbynx started, after the access was turned on, or written by the phone's user is not.
+- macOS saves the text of banners. So each one is removed with its notification, when the user looks at the device's page, and with the device. All are removed when Orbynx starts and quits. No pictures: they would have to be written to disk.
+- More than three that came while a phone was away become one banner without text.
+- No banner for the page that the user is looking at (`Navigation.watchedDeviceId`).
+- A reply that fails gets a new banner that says so. The text stays in the inbox's `drafts`.
+- macOS is asked for permission when a phone first shares its notifications, not at launch.
+
 ### Appearance (`orbynx-mac/Features/Appearance/`)
 
 | File | Responsibility |
@@ -587,12 +642,23 @@ Not implemented yet:
 
 | File | Responsibility |
 |---|---|
-| `RootView.swift` | Splash, then `HomeView`. Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery`, `DeviceConnections` and `DownloadManager`. The last three run while the window is open. |
+| `../MyApp.swift` | The scenes: the only window (`MainWindow`) and the menu bar icon. `AppDelegate` starts the services at launch, keeps the app going without a window, and opens it again from the Dock. |
+| `AppServices.swift` | Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery`, `DeviceConnections`, `DownloadManager`, `BannerCenter` and `Navigation` (`@Observable`, MainActor). All but the listener run from launch until the app quits. |
+| `Navigation.swift` | Which device and page the window shows, and whether it is in front. It outlives the window. |
+| `RootView.swift` | The content of the window: splash, then `HomeView`. |
+| `MenuBarView.swift` | The menu behind the icon in the menu bar: each device with its status, battery and number of notifications, Open Orbynx, Quit. Also `MenuBarIcon`. |
 | `HomeView.swift` | The sidebar, and next to it the list of devices, a page of one device, or Link New Device. Takes plain values, so it can be previewed and tested without services. Remembers the open sidebar in user defaults (`orbynx.sidebar-open`). |
-| `Sidebar.swift` | The logo (opens and closes the sidebar, ⌃⌘S), Devices (⌘0), the device being shown with its battery and the list of others, its pages (⌘1 to ⌘8) and Themes (⇧⌘T). Closed, it is a rail of icons, and the logo turns into the open icon while the pointer is over it. |
-| `DevicePage.swift` | The pages of one device. Only Dashboard and Files are `isAvailable`. A new feature gets its own `Features/<Name>/` folder and is shown by `HomeView`. |
+| `Sidebar.swift` | The logo (opens and closes the sidebar, ⌃⌘S), Devices (⌘0), the device being shown with its battery and the list of others, its pages (⌘1 to ⌘8), the number of notifications and Themes (⇧⌘T). Closed, it is a rail of icons, and the logo turns into the open icon while the pointer is over it. |
+| `DevicePage.swift` | The pages of one device. Only Dashboard, Files and Notifications are `isAvailable`. A new feature gets its own `Features/<Name>/` folder and is shown by `HomeView`. |
 | `PlannedPageView.swift` | The page of a feature that isn't built yet. |
 | `SplashView.swift` | The launch animation (shortened when Reduce Motion is on). |
+
+App invariants:
+- There is one window, a `Window` and not a `WindowGroup`: a second one would share the pages and the link screen.
+- Closing the window ends pairing and stops its listener (`AppServices.windowClosed`), so no phone can connect to it unseen. Everything else goes on.
+- While a phone is connected, `AppServices` holds an activity against App Nap, which would delay the heartbeat without a window. The Mac may still sleep.
+- Quitting waits at most 1 second for the banners to go.
+- Tests run inside the app. `AppDelegate.isTesting` then starts no services, so that they never reach the user's phones or ask for permissions.
 
 UI invariants:
 - Opening the sidebar must never change the width of the content: `HomeView` only moves it, and the sidebar's rows keep their place. Laying out the charts in every frame made it stutter (frames of up to 68 ms, now at most 16 ms).
@@ -653,5 +719,7 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-24: Files travel in the open Noise session**, in parts of 60 KB between the other messages. Asked for by the user. *Rationale:* it is encrypted and proves both devices already. A second connection would need its own handshake and trust.
 - **2026-12-24: The app may write to `~/orbynx/`**, with a sandbox exception for that folder only (`temporary-exception.files.home-relative-path.read-write`). *Rationale:* the user decided on that folder as the default, and without the exception everyone would have to pick it first. The App Store asks for a reason for such exceptions.
 - **2026-12-23: Downloads will go to `~/orbynx/downloads`, unless the user picks another folder.** Decided by the user.
+- **2026-12-24: Orbynx stays connected without its window**, with an icon in the menu bar. ⌘Q ends it. Decided by the user. *Rationale:* notifications that need an open window are of little use. It also keeps downloads going.
 - **2026-12-24: Six dark palettes next to the four light ones**, on both apps. Asked for by the user. The user picks one, and it sets the appearance of the window; the dark mode of macOS changes nothing.
+- **2026-12-24: Notifications travel in the open Noise session, and are never saved.** The seven decisions of the user, such as which ones are left out and Undo for Clear All, are in `docs/notifications-plan.md` §3. *Rationale:* they are private, and the session already encrypts and proves both devices.
 - **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.
