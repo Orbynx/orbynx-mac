@@ -12,6 +12,8 @@ struct HomeView<LinkScreen: View>: View {
     /// Gets one page of a folder on a device.
     var onListFiles: (_ deviceId: String, _ path: String, PageRequest) async throws(FileListError) -> Page<FileEntry>
     let downloads: DownloadManager
+    /// The notifications of a device.
+    let inbox: (_ deviceId: String) -> NotificationInbox?
     /// Stops trusting a device.
     var onRemove: (_ deviceId: String) throws -> Void
     var onExploreThemes: () -> Void
@@ -41,7 +43,7 @@ struct HomeView<LinkScreen: View>: View {
                     .offset(x: Sidebar.closedWidth + (isSidebarOpen ? Self.sidebarGrowth / 2 : 0))
 
                 Sidebar(
-                    devices: devices, device: device, page: isLinking ? nil : page, isOpen: $isSidebarOpen,
+                    devices: devices, device: device, page: isLinking ? nil : page, inbox: device.flatMap { inbox($0.id) }, isOpen: $isSidebarOpen,
                     onOpenDevices: { go { navigation.deviceId = nil } },
                     onSelectDevice: { id in go { navigation.deviceId = id } },
                     onSelectPage: { newPage in go { navigation.page = newPage } },
@@ -75,6 +77,8 @@ struct HomeView<LinkScreen: View>: View {
                         )
                     } else if page == .files {
                         FilesView(device: device, browser: fileBrowsers.browser(for: device.id, list: onListFiles), downloads: downloads)
+                    } else if page == .notifications, let inbox = inbox(device.id) {
+                        NotificationsView(device: device, inbox: inbox)
                     } else {
                         PlannedPageView(page: page)
                     }

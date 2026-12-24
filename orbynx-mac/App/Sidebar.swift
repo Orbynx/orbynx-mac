@@ -12,6 +12,8 @@ struct Sidebar: View {
     let device: LinkedDevice?
     /// `nil` while something else is shown.
     let page: DevicePage?
+    /// The notifications of `device`.
+    var inbox: NotificationInbox?
     @Binding var isOpen: Bool
     var onOpenDevices: () -> Void
     var onSelectDevice: (_ id: String) -> Void
@@ -48,7 +50,7 @@ struct Sidebar: View {
                         ForEach(Array(DevicePage.allCases.enumerated()), id: \.element) { index, item in
                             SidebarRow(
                                 title: item.title, symbol: item.symbol, isOpen: isOpen, isSelected: page == item,
-                                isPlanned: !item.isAvailable
+                                isPlanned: !item.isAvailable, inbox: item == .notifications ? inbox : nil
                             ) { onSelectPage(item) }
                                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                         }
@@ -318,6 +320,8 @@ private struct SidebarRow: View {
     var isSelected = false
     /// The feature isn't built yet.
     var isPlanned = false
+    /// Shows how many there are.
+    var inbox: NotificationInbox?
     let action: () -> Void
     @State private var hovering = false
 
@@ -327,7 +331,12 @@ private struct SidebarRow: View {
                 Image(systemName: symbol)
                     .font(.system(size: 15, weight: .medium))
                     .symbolVariant(isSelected ? .fill : .none)
+                    .modifier(BellSwing(inbox: inbox))
                     .frame(width: 24)
+                    .overlay(alignment: .topTrailing) {
+                        // The closed sidebar has no room for the number.
+                        if let inbox { UnreadDot(inbox: inbox).opacity(isOpen || isSelected ? 0 : 1).offset(x: 1, y: -2) }
+                    }
                     .padding(.leading, 16)
                 Group {
                     Text(title)
@@ -337,6 +346,10 @@ private struct SidebarRow: View {
                         Text("Soon")
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(isSelected ? Theme.onAccent.opacity(0.85) : Theme.secondaryInk)
+                            .padding(.trailing, 14)
+                    }
+                    if let inbox {
+                        NotificationCount(inbox: inbox, isSelected: isSelected)
                             .padding(.trailing, 14)
                     }
                 }
@@ -362,5 +375,46 @@ private struct SidebarRow: View {
         .help(isOpen ? "" : isPlanned ? "\(title), not available yet" : title)
         .accessibilityLabel(isPlanned ? "\(title), not available yet" : title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+// Each looks at the notifications by itself, so that a new one draws only them
+// again, not the whole sidebar.
+
+/// The bell swings once for a new notification.
+private struct BellSwing: ViewModifier {
+    let inbox: NotificationInbox?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.symbolEffect(.wiggle, options: .nonRepeating, value: reduceMotion ? 0 : inbox?.alertCount ?? 0)
+    }
+}
+
+private struct UnreadDot: View {
+    let inbox: NotificationInbox
+
+    var body: some View {
+        Circle().fill(Theme.accent).frame(width: 7, height: 7)
+            .scaleEffect(inbox.notifications.isEmpty ? 0 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: inbox.notifications.isEmpty)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct NotificationCount: View {
+    let inbox: NotificationInbox
+    let isSelected: Bool
+
+    var body: some View {
+        let count = inbox.notifications.count
+        Text("\(count)")
+            .font(.system(size: 11.5, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(isSelected ? Theme.onAccent.opacity(0.85) : Theme.secondaryInk)
+            .contentTransition(.numericText(value: Double(count)))
+            .opacity(count == 0 ? 0 : 1)
+            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: count)
+            .accessibilityLabel(count == 1 ? "1 notification" : "\(count) notifications")
     }
 }

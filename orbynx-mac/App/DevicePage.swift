@@ -5,7 +5,7 @@ nonisolated enum DevicePage: String, CaseIterable, Identifiable, Sendable {
     var id: Self { self }
 
     /// The others are planned: neither app has them yet, and their page says so.
-    var isAvailable: Bool { self == .dashboard || self == .files }
+    var isAvailable: Bool { self == .dashboard || self == .files || self == .notifications }
 
     var title: String {
         switch self {
@@ -40,7 +40,7 @@ nonisolated enum DevicePage: String, CaseIterable, Identifiable, Sendable {
         case .files: "Browse the files on your phone."
         case .clipboard: "Copy on one device and paste on the other."
         case .mirroring: "See your phone's screen on this Mac."
-        case .notifications: "See your phone's notifications on this Mac."
+        case .notifications: "See your phone's notifications on this Mac, answer and clear them."
         case .photos: "Look through your phone's photos, and save them on this Mac."
         case .messages: "Read and send your phone's messages from this Mac."
         case .calls: "See who is calling your phone, and answer or decline."
