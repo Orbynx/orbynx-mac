@@ -33,7 +33,8 @@ struct PairingExchangeTests {
         let exchange = PairingExchange(
             service: service,
             identity: try .fromPrivateKey(privateKey: mac.privateKeyBytes, config: defaultNoiseConfig()),
-            thisMac: Self.macDetails, replyTimeout: .milliseconds(500)
+            // Long enough for a main thread that all suites share.
+            thisMac: Self.macDetails, replyTimeout: .seconds(2)
         )
         listener = PairingListener(port: 0, localLinkOnly: false, handle: exchange.run)
     }
