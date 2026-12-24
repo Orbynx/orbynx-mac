@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// The Files page of one linked device: browse its folders and select files.
+/// The Files page of one linked device: browse its folders, select files and
+/// download them.
 struct FilesView: View {
     let device: LinkedDevice
     let browser: FileBrowser
+    let downloads: DownloadManager
     var location = DownloadLocation.shared
 
     @State private var appeared = false
+    @State private var showsDownloads = false
 
     private var listing: FileBrowser.Listing { browser.listing }
     private var isConnected: Bool { device.status == .connected }
@@ -42,7 +45,7 @@ struct FilesView: View {
         .frame(maxWidth: .infinity)
         .overlay(alignment: .bottom) {
             if !browser.selection.isEmpty {
-                SelectionBar(entries: browser.selectedEntries, location: location, onClear: browser.clearSelection)
+                SelectionBar(entries: browser.selectedEntries, onDownload: download, onClear: browser.clearSelection)
                     .padding(.bottom, 22)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -65,6 +68,7 @@ struct FilesView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
+            DownloadsButton(downloads: downloads, location: location, isOpen: $showsDownloads)
             DownloadLocationMenu(location: location)
             Button(browser.isEverythingSelected ? "Deselect All" : "Select All") {
                 if browser.isEverythingSelected { browser.clearSelection() } else { browser.selectAll() }
@@ -101,6 +105,12 @@ struct FilesView: View {
         .padding(5)
         .background(Capsule().fill(Theme.subtleSurface))
         .overlay(Capsule().strokeBorder(Theme.hairline))
+    }
+
+    private func download() {
+        downloads.start(browser.selectedEntries, in: listing.path, of: device, to: location)
+        browser.clearSelection()
+        showsDownloads = true
     }
 
     private func goBack(to depth: Int) {

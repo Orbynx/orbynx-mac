@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The app's single window: launch animation, then `HomeView`. Owns the
@@ -13,6 +14,8 @@ struct RootView: View {
     /// Both run while the window is open, once a device is linked.
     @State private var discovery: DeviceDiscovery?
     @State private var connections: DeviceConnections?
+    /// Keeps its list while a phone is away.
+    @State private var downloads = DownloadManager()
     @State private var storageError: String?
     /// Whether the Link New Device screen is open.
     @State private var isLinking = false
@@ -36,6 +39,7 @@ struct RootView: View {
                         guard let connections else { throw .offline }
                         return try await connections.files(on: id, in: path, page: page)
                     },
+                    downloads: downloads,
                     onRemove: { try connections?.unlink($0) },
                     onExploreThemes: { showThemes = true }
                 ) {
@@ -67,8 +71,18 @@ struct RootView: View {
             openServices()
             guard let discovery, let connections else { return }
             async let search: Void = discovery.run()
+            async let transfers: Void = downloads.run(from: DownloadSource(
+                sessions: { connections.openSessions },
+                list: { id, path, page throws(FileListError) in try await connections.files(on: id, in: path, page: page) },
+                fetch: { id, path, offset, receiver throws(FileTransferError) in
+                    try await connections.download(path, on: id, from: offset, to: receiver)
+                }
+            ))
             await connections.run()
-            await search
+            _ = await (search, transfers)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            downloads.discardUnfinished()
         }
         .onChange(of: pairing?.currentSession?.state) { _, state in
             guard state == .paired, let id = pairing?.currentSession?.remoteDeviceId else { return }

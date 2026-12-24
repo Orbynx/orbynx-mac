@@ -23,7 +23,7 @@ struct FilesScrollTests {
             id: "a", name: "Pixel", model: "Google Pixel", platform: "Android 16", kind: .phone, fingerprint: "ab",
             pairedAt: .now, lastConnectedAt: nil, status: .connected
         )
-        let host = NSHostingView(rootView: FilesView(device: device, browser: browser))
+        let host = NSHostingView(rootView: FilesView(device: device, browser: browser, downloads: DownloadManager()))
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 600), styleMask: .titled, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host

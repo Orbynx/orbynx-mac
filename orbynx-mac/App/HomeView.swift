@@ -11,6 +11,7 @@ struct HomeView<LinkScreen: View>: View {
     var onRefresh: (_ deviceId: String) -> Void
     /// Gets one page of a folder on a device.
     var onListFiles: (_ deviceId: String, _ path: String, PageRequest) async throws(FileListError) -> Page<FileEntry>
+    let downloads: DownloadManager
     /// Stops trusting a device.
     var onRemove: (_ deviceId: String) throws -> Void
     var onExploreThemes: () -> Void
@@ -54,6 +55,7 @@ struct HomeView<LinkScreen: View>: View {
         // A device that was linked just now is the one to look at.
         .onChange(of: devices.map(\.id)) { old, new in
             fileBrowsers.keep(only: new)
+            downloads.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
             openDeviceId = added
             page = .dashboard
@@ -73,7 +75,7 @@ struct HomeView<LinkScreen: View>: View {
                             onRefresh: { onRefresh(device.id) }, onRemove: { try onRemove(device.id) }
                         )
                     } else if page == .files {
-                        FilesView(device: device, browser: fileBrowsers.browser(for: device.id, list: onListFiles))
+                        FilesView(device: device, browser: fileBrowsers.browser(for: device.id, list: onListFiles), downloads: downloads)
                     } else {
                         PlannedPageView(page: page)
                     }

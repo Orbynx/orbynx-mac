@@ -4,10 +4,8 @@ import UniformTypeIdentifiers
 /// What is selected, and what can be done with it. Floats over the files.
 struct SelectionBar: View {
     let entries: [FileEntry]
-    let location: DownloadLocation
+    var onDownload: () -> Void
     var onClear: () -> Void
-
-    @State private var showsNotice = false
 
     var body: some View {
         let text = entries.selectionText
@@ -38,8 +36,7 @@ struct SelectionBar: View {
             .fixedSize()
             .padding(.trailing, 22)
 
-            // Downloading isn't built yet: the button only says so.
-            Button { showsNotice = true } label: {
+            Button(action: onDownload) {
                 Label("Download", systemImage: "arrow.down")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.inkOnWhite)
@@ -49,19 +46,8 @@ struct SelectionBar: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .popover(isPresented: $showsNotice, arrowEdge: .top) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Not available yet")
-                        .font(Theme.title)
-                        .foregroundStyle(Theme.ink)
-                    Text("Orbynx can't download files yet. Later, it will save them in \(location.displayPath).")
-                        .font(Theme.body)
-                        .foregroundStyle(Theme.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(18)
-                .frame(width: 280, alignment: .leading)
-            }
+            .keyboardShortcut("s", modifiers: .command)
+            .help("Save on this Mac")
         }
         .foregroundStyle(.white)
         .padding(.leading, 10)
@@ -73,7 +59,7 @@ struct SelectionBar: View {
     }
 }
 
-/// Shows where files will be saved, and lets the user change it.
+/// Shows where files are saved, and lets the user change it.
 struct DownloadLocationMenu: View {
     let location: DownloadLocation
 
@@ -115,7 +101,7 @@ struct DownloadLocationMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .onHover { hovering = $0 }
-        .help("Where downloads will be saved: \(location.displayPath)")
+        .help("Where downloads are saved: \(location.displayPath)")
         .accessibilityLabel("Download folder: \(location.displayPath)")
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
             do { try location.choose(result.get()) } catch { self.error = error.localizedDescription }
