@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// Why a phone's folder could not be listed.
 nonisolated enum FileListError: Error, Equatable, Sendable {
@@ -18,7 +19,8 @@ nonisolated enum FileListError: Error, Equatable, Sendable {
         self = switch reason {
         case .noAccess: .noAccess
         case .notFound: .notFound
-        case .unreadable: .unreadable
+        // A newer phone may know more reasons.
+        case .unreadable, .unspecified, .UNRECOGNIZED: .unreadable
         }
     }
 }

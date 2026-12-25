@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Synchronization
 
 /// How much of a file is on the disk, and of which version. An interrupted

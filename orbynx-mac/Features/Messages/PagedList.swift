@@ -1,9 +1,10 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// A long list of the phone, loaded one page at a time. It stays in memory only.
 @Observable
-final class PagedList<Item: Codable & Equatable & Identifiable & Sendable> {
+final class PagedList<Item: Equatable & Identifiable & Sendable> {
     enum Status: Equatable {
         /// Not asked for yet.
         case waiting

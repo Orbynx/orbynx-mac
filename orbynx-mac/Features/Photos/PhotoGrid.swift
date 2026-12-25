@@ -1,4 +1,5 @@
 import AppKit
+import OrbynxProtocol
 import SwiftUI
 
 /// The photos of one album by month, or why there are none.

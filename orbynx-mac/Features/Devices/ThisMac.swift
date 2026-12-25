@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OrbynxProtocol
 
 extension DeviceDescription {
     private static let installationIdKey = "orbynx.installation-id"
@@ -20,7 +21,7 @@ extension DeviceDescription {
             name: displayName(computerName ?? ""),
             model: hardwareModel(),
             os: "macOS \(version.majorVersion).\(version.minorVersion)",
-            kind: "computer"
+            kind: .computer
         )
     }
 

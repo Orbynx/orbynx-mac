@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -14,23 +15,23 @@ final class AlbumBrowserTests {
     /// Keeps the test alive: a request can end after it.
     private lazy var browser = AlbumBrowser(deviceId: "phone", source: PhotoSource(
         albums: { [self] _, page throws(FileListError) in
-            albumRequests.append(page.cursor)
+            albumRequests.append(page.hasCursor ? page.cursor : nil)
             if let failure { throw failure }
-            let start = page.cursor.flatMap { cursor in stored.firstIndex { $0.id == cursor }.map { $0 + 1 } } ?? 0
-            let items = Array(stored[start...].prefix(page.limit))
+            let start = stored.firstIndex { $0.id == page.cursor }.map { $0 + 1 } ?? 0
+            let items = Array(stored[start...].prefix(Int(page.limit)))
             return Page(items: items, next: items.last == stored.last ? nil : items.last?.id, total: stored.count)
         },
         list: { [self] _, album, _ throws(FileListError) in
             photoRequests.append(album)
             if let failure { throw failure }
-            let count = stored.first { $0.id == album }?.count ?? 0
+            let count = Int(stored.first { $0.id == album }?.count ?? 0)
             return Page(items: (0..<count).map { Photo(id: "\($0)", path: "\($0).jpg", taken: 1, size: 1) }, total: count)
         },
         thumbnail: { _, _ in nil },
         fetch: { _, _, _ throws(FileTransferError) in throw .notFound }
     ), pageSize: 3)
 
-    private nonisolated static func album(_ id: String, _ kind: PhotoAlbum.Kind, _ count: Int) -> PhotoAlbum {
+    private nonisolated static func album(_ id: String, _ kind: PhotoAlbum.Kind, _ count: Int32) -> PhotoAlbum {
         .init(id: id, name: String(id.split(separator: "/").last!), kind: kind, count: count)
     }
 

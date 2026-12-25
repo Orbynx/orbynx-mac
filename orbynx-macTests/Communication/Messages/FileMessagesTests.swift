@@ -1,10 +1,11 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
 @Suite("FileMessages")
 struct FileMessagesTests {
-    private func file(_ name: String = "a", modified: Int64 = 1, size: Int64? = nil, type: String? = nil, items: Int? = nil) -> FileEntry {
+    private func file(_ name: String = "a", modified: Int64 = 1, size: Int64? = nil, type: String? = nil, items: Int32? = nil) -> FileEntry {
         .init(name: name, kind: .file, modified: modified, size: size, type: type, items: items)
     }
 

@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The right side of the Messages page: who it is with, the texts, and the

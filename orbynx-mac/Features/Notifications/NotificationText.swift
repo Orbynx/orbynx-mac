@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// The words of the Notifications page.
 nonisolated enum NotificationText {

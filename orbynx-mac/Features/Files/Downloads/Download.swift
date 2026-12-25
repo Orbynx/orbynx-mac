@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// What downloads need from the connected phones.
 struct DownloadSource {
@@ -87,7 +88,7 @@ final class Download: Identifiable {
         (deviceId, deviceName) = (device.id, device.name)
         (folder, createsFolder) = (location.folder, location.isDefault)
         addedAt = date
-        total = entry.isFolder ? nil : entry.size
+        total = entry.isFolder ? nil : entry.sizeOrNil
     }
 
     /// From 0 to 1. `nil` if it can't be told.
@@ -140,7 +141,7 @@ final class Download: Identifiable {
 
     /// Everything in the folder, and its folders on this Mac.
     private func plan(_ partial: PartialItem, from source: DownloadSource) async throws -> [Item] {
-        guard entry.isFolder else { return [Item(path: path.joined(separator: "/"), localPath: "", size: entry.size ?? 0)] }
+        guard entry.isFolder else { return [Item(path: path.joined(separator: "/"), localPath: "", size: entry.size)] }
         var items: [Item] = []
         var folders = [(path: path.joined(separator: "/"), localPath: "")]
         // This Mac takes "A" and "a" for the same name, and Android doesn't.
@@ -169,7 +170,7 @@ final class Download: Identifiable {
                         try FileManager.default.createDirectory(at: partial.url.appending(path: localPath), withIntermediateDirectories: true)
                         folders.append((path, localPath + "/"))
                     } else {
-                        items.append(Item(path: path, localPath: localPath, size: entry.size ?? 0))
+                        items.append(Item(path: path, localPath: localPath, size: entry.size))
                     }
                 }
                 guard items.count + folders.count <= Self.maxFiles else {
@@ -280,7 +281,7 @@ final class Download: Identifiable {
         self.partial = nil
         items = nil
         (parts, remaining, finishedBytes, filesDone, fileCount, skipped) = ([:], [], 0, 0, 1, 0)
-        total = entry.isFolder ? nil : entry.size
+        total = entry.isFolder ? nil : entry.sizeOrNil
         received = 0
         // A folder can have thousands of files.
         Task.detached { partial?.discard() }

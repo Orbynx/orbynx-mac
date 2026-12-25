@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// A round picture for someone: their initials, or a symbol for a number
@@ -51,6 +52,6 @@ extension ContactAvatar {
     init(_ conversation: Conversation, size: CGFloat = 40) {
         let first = conversation.recipients.first
         // A sender such as a bank has a name instead of a number.
-        self.init(name: first?.name ?? first?.number, isGroup: conversation.recipients.count > 1, size: size)
+        self.init(name: first?.nameOrNil ?? first?.number, isGroup: conversation.recipients.count > 1, size: size)
     }
 }

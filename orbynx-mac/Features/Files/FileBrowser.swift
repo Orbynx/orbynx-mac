@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// Walks through the folders of one phone, a page at a time, and remembers
 /// what is selected. Keeps the folder being shown and those above it, in memory.

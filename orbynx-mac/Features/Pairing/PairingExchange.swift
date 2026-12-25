@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import OrbynxNoise
+import OrbynxProtocol
 
 /// The Mac's side of pairing with a phone, on one connection.
 ///
@@ -37,10 +38,11 @@ struct PairingExchange {
         defer { channel.close() }
 
         // Knowing the session id proves that the phone saw the QR code.
-        guard case .pairRequest(let sessionId, let device) = try await channel.receive(timeout: replyTimeout)
+        guard case .pairRequest(let request) = try await channel.receive(timeout: replyTimeout),
+              request.hasDevice, let sessionId = request.session
         else { throw SecureChannelError.unexpectedMessage }
         do {
-            try accept(device, for: sessionId, from: channel)
+            try accept(request.device, for: sessionId, from: channel)
         } catch {
             await sendReject(for: sessionId, on: channel)
             throw error
@@ -64,7 +66,7 @@ struct PairingExchange {
     private func accept(
         _ device: DeviceDescription, for sessionId: UUID, from channel: SecureChannel
     ) throws(PairingError) {
-        guard let kind = LinkedDevice.Kind(rawValue: device.kind) else {
+        guard let kind = LinkedDevice.Kind(device.kind) else {
             service.failPairing(sessionId: sessionId, reason: .invalidRemoteDeviceDetails)
             throw .invalidRemoteDeviceDetails
         }
@@ -86,7 +88,7 @@ struct PairingExchange {
             guard let session, session.sessionId == sessionId, !session.state.isCompleted else { return }
             if session.isApprovedByBoth, !accepted {
                 accepted = true
-                try await channel.send(.pairAccept)
+                try await channel.send(.pairAccept(.init()))
             }
         }
     }
@@ -116,6 +118,6 @@ struct PairingExchange {
 
     private func sendReject(for sessionId: UUID, on channel: SecureChannel) async {
         // The phone may be gone already.
-        try? await channel.send(.pairReject(service.rejectReason(for: sessionId)))
+        try? await channel.send(.pairReject(.init(reason: service.rejectReason(for: sessionId))))
     }
 }

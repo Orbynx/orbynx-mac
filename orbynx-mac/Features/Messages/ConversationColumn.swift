@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The left side of the Messages page: the search, the button for a new

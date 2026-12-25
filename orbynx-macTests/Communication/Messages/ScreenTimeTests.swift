@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -6,11 +7,11 @@ import Testing
 @Suite("ScreenTime")
 struct ScreenTimeTests {
     private func day(
-        date: String = "2026-12-23", seconds: Int = 60, hours: [Int] = Array(repeating: 0, count: 24), apps: [ScreenTime.App] = []
+        date: String = "2026-12-23", seconds: Int32 = 60, hours: [Int32] = Array(repeating: 0, count: 24), apps: [ScreenTime.App] = []
     ) -> ScreenTime.Day { .init(date: date, seconds: seconds, hours: hours, apps: apps) }
 
     private func isValid(_ days: ScreenTime.Day...) -> Bool { ScreenTime(access: true, days: days).isValid }
-    private func app(_ name: String, id: String = "app", seconds: Int = 1) -> ScreenTime.App { .init(id: id, name: name, seconds: seconds) }
+    private func app(_ name: String, id: String = "app", seconds: Int32 = 1) -> ScreenTime.App { .init(id: id, name: name, seconds: seconds) }
 
     @Test func acceptsWhatAPhoneSends() {
         #expect(ScreenTime(access: false, days: []).isValid)

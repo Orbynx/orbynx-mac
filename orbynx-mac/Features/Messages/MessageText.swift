@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import SwiftUI
 
 /// The words of the Messages page.
@@ -56,11 +57,11 @@ enum MessageText {
 
 extension Conversation {
     /// Who it is with.
-    var title: String { recipients.map { $0.name ?? $0.number }.formatted(.list(type: .and, width: .narrow)) }
+    var title: String { recipients.map { $0.nameOrNil ?? $0.number }.formatted(.list(type: .and, width: .narrow)) }
 
     /// The number, if `title` has a name instead.
     var subtitle: String? {
         guard recipients.count == 1 else { return MessageText.recipients(recipients.count) }
-        return recipients[0].name == nil ? nil : recipients[0].number
+        return !recipients[0].hasName ? nil : recipients[0].number
     }
 }

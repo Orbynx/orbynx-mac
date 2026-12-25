@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import OrbynxNoise
+import OrbynxProtocol
 import Testing
 import UniformTypeIdentifiers
 @testable import orbynx_mac
@@ -28,12 +29,12 @@ final class NotificationInboxTests {
         )
     }
 
-    private func sync(_ items: Item...) -> [PeerMessage] {
-        [.notificationSync(.init(access: true, ids: items.map(\.id)))] + items.map(PeerMessage.notificationPosted)
+    private func sync(_ items: Item...) -> [PeerMessage.Content] {
+        [.notificationSync(.init(access: true, ids: items.map(\.id)))] + items.map(PeerMessage.Content.notificationPosted)
     }
 
     /// A session as `DeviceConnections` holds it, with this phone's notifications.
-    private func connect(_ phone: FakePhone, _ reports: [PeerMessage]) async throws -> DeviceSession {
+    private func connect(_ phone: FakePhone, _ reports: [PeerMessage.Content]) async throws -> DeviceSession {
         phone.reports = reports
         let device = try store.device(id: phone.id) ?? phone.link(in: store)
         let channel = try await SecureChannel.initiate(
@@ -58,10 +59,10 @@ final class NotificationInboxTests {
 
     private var shown: [Int] { inbox.notifications.compactMap { Int($0.id, radix: 16) } }
 
-    private func commands(_ phone: FakePhone) -> [PeerMessage] {
+    private func commands(_ phone: FakePhone) -> [PeerMessage.Content] {
         phone.received.filter { message in
             switch message {
-            case .clearNotifications, .pressNotification, .snoozeNotification: true
+            case .dismissNotifications, .pressNotification, .snoozeNotification: true
             default: false
             }
         }
@@ -71,11 +72,11 @@ final class NotificationInboxTests {
     private func obeys(_ phone: FakePhone, failure: NotificationResult.Failure? = nil) {
         phone.answerNotifications = { message in
             switch message {
-            case .clearNotifications(let command):
-                [.notificationResult(.init(request: command.request, failure: failure))] + (failure == nil ? [.notificationsRemoved(command.ids)] : [])
+            case .dismissNotifications(let command):
+                [.notificationResult(.init(request: command.request, failure: failure))] + (failure == nil ? [.notificationsRemoved(.init(ids: command.ids))] : [])
             case .pressNotification(let command): [.notificationResult(.init(request: command.request, failure: failure))]
             case .snoozeNotification(let command):
-                [.notificationResult(.init(request: command.request, failure: failure)), .notificationsRemoved([command.id])]
+                [.notificationResult(.init(request: command.request, failure: failure)), .notificationsRemoved(.init(ids: [command.id]))]
             default: []
             }
         }
@@ -94,7 +95,7 @@ final class NotificationInboxTests {
         try await phone.session?.send(.notificationPosted(item(4)))
         try await phone.session?.send(.notificationPosted(item(1, "b", time: 9)))
         try await phone.session?.send(.notificationPosted(item(2, "quiet", alerts: false)))
-        try await phone.session?.send(.notificationsRemoved([Self.id(3), "unknown"]))
+        try await phone.session?.send(.notificationsRemoved(.init(ids: [Self.id(3), "unknown"])))
         try await eventually("changed") { shown == [1, 4, 2] }
         #expect(inbox.arrivals == [Self.id(1), Self.id(4)])
         inbox.hasArrived(Self.id(4))
@@ -125,15 +126,15 @@ final class NotificationInboxTests {
         try await eventually("one") { shown == [1] }
         try await phone.session?.send(.notificationSync(.init(access: false, ids: [])))
         try await phone.session?.send(.notificationPosted(item(2)))
-        try await phone.session?.send(.pong)
+        try await phone.session?.send(.pong(.init()))
         try await eventually("none") { inbox.access == false && shown.isEmpty }
     }
 
     @Test func messagesOutsideTheContractEndTheSession() async throws {
         let phone = try await FakePhone()
         defer { phone.stop() }
-        for bad in [PeerMessage.notificationSync(.init(access: true, ids: ["a"])), .notificationPosted(item(1, String(repeating: "a", count: 4_001))),
-                    .image(.init(id: "a", png: nil)), .clearNotifications(.init(request: 1, ids: []))] {
+        for bad in [PeerMessage.Content.notificationSync(.init(access: true, ids: ["a"])), .notificationPosted(item(1, String(repeating: "a", count: 4_001))),
+                    .image(.init(id: "a", png: nil)), .dismissNotifications(.init(request: 1, ids: []))] {
             _ = try await connect(phone, [bad])
             await #expect(throws: SecureChannelError.unexpectedMessage) { try await running?.value }
         }
@@ -150,7 +151,7 @@ final class NotificationInboxTests {
         inbox.clear([Self.id(1), Self.id(3), "unknown"])
         #expect(shown == [3, 2])
         #expect(inbox.undo == nil)
-        try await eventually("asked") { commands(phone) == [.clearNotifications(.init(request: 1, ids: [Self.id(1)]))] }
+        try await eventually("asked") { commands(phone) == [.dismissNotifications(.init(request: 1, ids: [Self.id(1)]))] }
     }
 
     @Test func manyWaitForUndoAndOneThatChangesStays() async throws {
@@ -171,7 +172,7 @@ final class NotificationInboxTests {
         try await phone.session?.send(.notificationPosted(item(2, "a new message")))
         try await phone.session?.send(.notificationPosted(item(4)))
         try await eventually("the user hasn't seen these") { shown == [4, 2] }
-        try await eventually("asked") { commands(phone) == [.clearNotifications(.init(request: 1, ids: [Self.id(1), Self.id(3)]))] }
+        try await eventually("asked") { commands(phone) == [.dismissNotifications(.init(request: 1, ids: [Self.id(1), Self.id(3)]))] }
         #expect(inbox.undo == nil)
     }
 
@@ -186,7 +187,7 @@ final class NotificationInboxTests {
         inbox.undoClear()
         #expect(shown == [4, 3])
         try await eventually("the first") { commands(phone).count == 1 }
-        #expect(commands(phone) == [.clearNotifications(.init(request: 1, ids: [Self.id(1), Self.id(2)]))])
+        #expect(commands(phone) == [.dismissNotifications(.init(request: 1, ids: [Self.id(1), Self.id(2)]))])
     }
 
     @Test func whatThePhoneRefusesComesBackAndSaysWhy() async throws {
@@ -286,15 +287,15 @@ final class NotificationInboxTests {
         defer { phone.stop() }
         let icons = [Self.id(100), Self.id(101)]
         phone.answerNotifications = { message in
-            guard case .loadImage(let id) = message else { return [] }
-            return [.image(.init(id: id, png: id == icons[0] ? Self.png(64) : nil))]
+            guard case .loadImage(let request) = message else { return [] }
+            return [.image(.init(id: request.id, png: request.id == icons[0] ? Self.png(64) : nil))]
         }
         _ = try await connect(phone, sync(item(1, icon: icons[0]), item(2, icon: icons[0]), item(3, icon: icons[1])))
         try await eventually("both") { inbox.pictures.count == 2 }
         #expect(inbox.pictures[icons[0]]??.tint?.red ?? 0 > 0.9)
         #expect((inbox.pictures[icons[1]] ?? nil) == nil, "asked, and there is none")
         #expect(phone.received.count { if case .loadImage = $0 { true } else { false } } == 2)
-        try await phone.session?.send(.notificationsRemoved([Self.id(1), Self.id(3)]))
+        try await phone.session?.send(.notificationsRemoved(.init(ids: [Self.id(1), Self.id(3)])))
         try await eventually("forgotten") { Array(inbox.pictures.keys) == [icons[0]] }
     }
 

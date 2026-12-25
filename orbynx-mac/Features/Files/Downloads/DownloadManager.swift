@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// Every download since the app was opened, from all phones. It decides which
 /// ones run, and goes on by itself when a phone connects again.

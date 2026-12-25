@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -33,8 +34,8 @@ final class FileBrowserTests {
         while isSlow { try? await Task.sleep(for: .milliseconds(2)) }
         if let error { throw error }
         guard let entries = folders[path] else { throw .notFound }
-        let start = page.cursor.flatMap(Int.init) ?? 0
-        let end = min(entries.count, start + page.limit)
+        let start = Int(page.cursor) ?? 0
+        let end = min(entries.count, start + Int(page.limit))
         return Page(items: Array(entries[start..<end]), next: end < entries.count ? "\(end)" : nil, total: entries.count)
     }
 

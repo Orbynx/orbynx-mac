@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import OrbynxNoise
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -50,8 +51,8 @@ final class BannerCenterTests {
         )
     }
 
-    private func sync(_ items: [PhoneNotification]) -> [PeerMessage] {
-        [.notificationSync(.init(access: true, ids: items.map(\.id)))] + items.map(PeerMessage.notificationPosted)
+    private func sync(_ items: [PhoneNotification]) -> [PeerMessage.Content] {
+        [.notificationSync(.init(access: true, ids: items.map(\.id)))] + items.map(PeerMessage.Content.notificationPosted)
     }
 
     private func connect(_ items: PhoneNotification...) async throws {
@@ -60,7 +61,7 @@ final class BannerCenterTests {
         phone.answerNotifications = { message in
             switch message {
             case .pressNotification(let command): [.notificationResult(.init(request: command.request))]
-            case .clearNotifications(let command): [.notificationResult(.init(request: command.request)), .notificationsRemoved(command.ids)]
+            case .dismissNotifications(let command): [.notificationResult(.init(request: command.request)), .notificationsRemoved(.init(ids: command.ids))]
             default: []
             }
         }
@@ -99,7 +100,7 @@ final class BannerCenterTests {
             .init(id: bannerId(1), title: "Maya", subtitle: "Chat", body: "Changed", thread: "phone-1/chat", canReply: true, canClear: true),
         ])
         // Cleared on the phone, and on the page.
-        try await phone.session?.send(.notificationsRemoved([Self.id(3)]))
+        try await phone.session?.send(.notificationsRemoved(.init(ids: [Self.id(3)])))
         try await eventually("one is gone") { system.banners.map(\.id) == [bannerId(5), bannerId(1)] }
         inbox.clear([Self.id(1)])
         #expect(system.banners.map(\.id) == [bannerId(5)])
@@ -162,7 +163,7 @@ final class BannerCenterTests {
         await system.onAction(bannerId(1), .reply(" On my way "))
         #expect(phone.received.contains(.pressNotification(.init(request: 1, id: Self.id(1), revision: String(format: "%016x", 7), action: 0, text: "On my way"))))
         await system.onAction(bannerId(2), .clear)
-        try await eventually("cleared at once") { phone.received.contains(.clearNotifications(.init(request: 2, ids: [Self.id(2)]))) }
+        try await eventually("cleared at once") { phone.received.contains(.dismissNotifications(.init(request: 2, ids: [Self.id(2)]))) }
         #expect(opened.isEmpty)
         await system.onAction(bannerId(1), .open)
         await system.onAction("phone-1/missed", .open)

@@ -1,5 +1,6 @@
 import Foundation
 import OrbynxNoise
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -57,11 +58,11 @@ struct SecureChannelTests {
         #expect(macSide.verificationCode == phoneSide.verificationCode)
         #expect(macSide.verificationCode.wholeMatch(of: /[0-9]{6}/) != nil)
 
-        let toMac: [PeerMessage] = [.pairRequest(sessionId: UUID(), device: PeerMessageTests.phone), .pairConfirm, .pairStored]
+        let toMac: [PeerMessage.Content] = [.pairRequest(.init(sessionId: UUID(), device: PeerMessageTests.phone)), .pairConfirm(.init()), .pairStored(.init())]
         for message in toMac { try await phoneSide.send(message) }
         for message in toMac { #expect(try await macSide.receive(timeout: .seconds(5)) == message) }
-        try await macSide.send(.pairAccept)
-        #expect(try await phoneSide.receive(timeout: .seconds(5)) == .pairAccept)
+        try await macSide.send(.pairAccept(.init()))
+        #expect(try await phoneSide.receive(timeout: .seconds(5)) == .pairAccept(.init()))
     }
 
     @Test func aPhoneExpectingAnotherMacIsRefused() async throws {
@@ -95,7 +96,7 @@ struct SecureChannelTests {
     @Test func anAlteredMessageEndsTheChannel() async throws {
         let (listener, channel, phoneEnd, session) = try await channelAndRawPhone()
         defer { listener.stop(); phoneEnd.close() }
-        var ciphertext = try session.encrypt(plaintext: Data([0x03]))
+        var ciphertext = try session.encrypt(plaintext: PeerMessage.Content.pairConfirm(.init()).encoded())
         ciphertext[ciphertext.startIndex] ^= 1
         try await phoneEnd.send(ciphertext)
 
@@ -106,11 +107,11 @@ struct SecureChannelTests {
     @Test func aReplayedMessageEndsTheChannel() async throws {
         let (listener, channel, phoneEnd, session) = try await channelAndRawPhone()
         defer { listener.stop(); phoneEnd.close() }
-        let ciphertext = try session.encrypt(plaintext: Data([0x03]))
+        let ciphertext = try session.encrypt(plaintext: PeerMessage.Content.pairConfirm(.init()).encoded())
         try await phoneEnd.send(ciphertext)
         try await phoneEnd.send(ciphertext)
 
-        #expect(try await channel.receive(timeout: .seconds(5)) == .pairConfirm)
+        #expect(try await channel.receive(timeout: .seconds(5)) == .pairConfirm(.init()))
         #expect(await failure { _ = try await channel.receive(timeout: .seconds(5)) } == .sessionFailed)
         #expect(await isClosed(phoneEnd))
     }
@@ -118,7 +119,8 @@ struct SecureChannelTests {
     @Test func anUnknownMessageEndsTheChannel() async throws {
         let (listener, channel, phoneEnd, session) = try await channelAndRawPhone()
         defer { listener.stop(); phoneEnd.close() }
-        try await phoneEnd.send(session.encrypt(plaintext: Data([0x7F])))
+        // Field 15, which doesn't exist.
+        try await phoneEnd.send(session.encrypt(plaintext: Data([0x7A, 0x00])))
 
         #expect(await failure { _ = try await channel.receive(timeout: .seconds(5)) } == .unexpectedMessage)
         #expect(await isClosed(phoneEnd))
@@ -129,6 +131,6 @@ struct SecureChannelTests {
         defer { listener.stop(); phoneEnd.close() }
 
         #expect(await failure { _ = try await channel.receive(timeout: .milliseconds(200)) } == .network(.timedOut))
-        #expect(await failure { try await channel.send(.pairAccept) } != nil)
+        #expect(await failure { try await channel.send(.pairAccept(.init())) } != nil)
     }
 }

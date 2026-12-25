@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The albums of a phone, or why there are none.
@@ -57,7 +58,7 @@ private struct AlbumTile: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 9) {
-                PhotoThumbnail(photo: album.cover, pictures: pictures, isConnected: isConnected, symbol: album.kind.symbol, isZoomed: hovering)
+                PhotoThumbnail(photo: album.coverOrNil, pictures: pictures, isConnected: isConnected, symbol: album.kind.symbol, isZoomed: hovering)
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(Theme.hairline))
                     .shadow(color: Theme.shadow(hovering ? 0.12 : 0.05), radius: hovering ? 12 : 6, y: hovering ? 5 : 2)
@@ -88,7 +89,7 @@ private struct AlbumTile: View {
         .onHover { hovering = $0 }
         // Two folders can have the same name.
         .help(Text(verbatim: album.kind == .folder ? album.location ?? album.displayName : album.displayName))
-        .accessibilityLabel("\(album.displayName), \(album.count.photosText)")
+        .accessibilityLabel("\(album.displayName), \(Int(album.count).photosText)")
         .accessibilityHint("Opens the album")
     }
 }

@@ -1,37 +1,11 @@
 import Foundation
+import OrbynxProtocol
 
-/// How long a phone's screen showed apps, by day. Private to its user: never
-/// log or store it.
-nonisolated struct ScreenTime: Codable, Equatable, Sendable {
+nonisolated extension ScreenTime {
     /// These limits are a shared contract with Android.
     static let maxDays = 7
     static let maxApps = 12
     static let maxNameLength = 40
-
-    nonisolated struct Day: Codable, Equatable, Identifiable, Sendable {
-        /// In the phone's time zone, such as `2026-12-23`.
-        let date: String
-        /// Two apps side by side count once.
-        let seconds: Int
-        /// Seconds in each hour of the day, from midnight. Always 24.
-        let hours: [Int]
-        /// The most used apps, longest first.
-        let apps: [App]
-
-        var id: String { date }
-    }
-
-    nonisolated struct App: Codable, Equatable, Identifiable, Sendable {
-        /// The Android package name.
-        let id: String
-        let name: String
-        let seconds: Int
-    }
-
-    /// Whether the phone's user lets Orbynx read it. Without, `days` is empty.
-    let access: Bool
-    /// Oldest first. The last one is the phone's today.
-    let days: [Day]
 
     /// Whether every value follows the contract. The phone is trusted, but its
     /// messages are still input from the network.
@@ -42,9 +16,15 @@ nonisolated struct ScreenTime: Codable, Equatable, Sendable {
     }
 }
 
-extension ScreenTime.Day {
+nonisolated extension ScreenTime.Day: @retroactive Identifiable {
+    public var id: String { date }
+}
+
+nonisolated extension ScreenTime.App: @retroactive Identifiable {}
+
+nonisolated extension ScreenTime.Day {
     /// Noon on `date` in this Mac's calendar, only to show the day's name.
-    nonisolated var day: Date? {
+    var day: Date? {
         let parts = date.split(separator: "-", omittingEmptySubsequences: false)
         guard date.count == 10, parts.map(\.count) == [4, 2, 2],
               date.utf8.allSatisfy({ $0 == UInt8(ascii: "-") || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
@@ -54,9 +34,9 @@ extension ScreenTime.Day {
         return components.isValidDate ? components.date : nil
     }
 
-    fileprivate nonisolated var isValid: Bool {
+    fileprivate var isValid: Bool {
         // Up to 25 hours when the clocks change, and one hour can come twice.
-        let limit = 25 * 3600
+        let limit: Int32 = 25 * 3600
         return day != nil
             && (0...limit).contains(seconds)
             && hours.count == 24 && hours.allSatisfy { (0...7200).contains($0) }

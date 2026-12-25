@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// A text that the user is writing to one or more people, in the dialog.
 /// Everyone gets a text of their own.

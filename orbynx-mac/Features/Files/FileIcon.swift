@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The picture of a file or folder: a folder in the colors of the theme, or a
@@ -11,9 +12,9 @@ struct FileIcon: View {
     var body: some View {
         Group {
             if entry.isFolder {
-                FolderIcon(symbol: isAtTop ? Self.knownFolders[entry.name.lowercased()] : nil, isEmpty: entry.items == 0, size: size)
+                FolderIcon(symbol: isAtTop ? Self.knownFolders[entry.name.lowercased()] : nil, isEmpty: entry.itemsOrNil == 0, size: size)
             } else {
-                SheetIcon(category: FileCategory(name: entry.name, type: entry.type), label: label, size: size)
+                SheetIcon(category: FileCategory(name: entry.name, type: entry.typeOrNil), label: label, size: size)
             }
         }
         .frame(width: size, height: size)

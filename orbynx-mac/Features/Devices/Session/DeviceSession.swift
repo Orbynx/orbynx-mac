@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// An open, encrypted session with one linked phone. This Mac always opens it.
 final class DeviceSession {
@@ -25,11 +26,11 @@ final class DeviceSession {
     private let channel: SecureChannel
     /// One task sends, because Noise messages must leave in the order they
     /// were encrypted.
-    private let outbox: AsyncStream<PeerMessage>
-    private let queue: AsyncStream<PeerMessage>.Continuation
+    private let outbox: AsyncStream<PeerMessage.Content>
+    private let queue: AsyncStream<PeerMessage.Content>.Continuation
 
     /// Who waits for the answer to each request for a page of something, by its id.
-    private typealias Waiting<Item: Codable & Equatable & Sendable> = [Int: CheckedContinuation<Result<Page<Item>, FileListError>, Never>]
+    private typealias Waiting<Item: Equatable & Sendable> = [Int32: CheckedContinuation<Result<Page<Item>, FileListError>, Never>]
     private var fileRequests: Waiting<FileEntry> = [:]
     private var photoRequests: Waiting<Photo> = [:]
     private var albumRequests: Waiting<PhotoAlbum> = [:]
@@ -37,23 +38,23 @@ final class DeviceSession {
     private var textRequests: Waiting<TextMessage> = [:]
     private var contactRequests: Waiting<PhoneContact> = [:]
     /// For all of them, because they share the message for a failure.
-    private var lastListRequest = 0
+    private var lastListRequest: Int32 = 0
 
     /// Who waits for each thumbnail, by the number of its request.
-    private var thumbnailRequests: [Int: CheckedContinuation<Data?, Never>] = [:]
-    private var lastThumbnailRequest = 0
+    private var thumbnailRequests: [Int32: CheckedContinuation<Data?, Never>] = [:]
+    private var lastThumbnailRequest: Int32 = 0
     /// Those that the phone has not answered, also if nobody waits any more:
     /// the phone counts them too.
-    private var openThumbnails: Set<Int> = []
+    private var openThumbnails: Set<Int32> = []
     /// Those that would be too many at once. They leave when nobody waits any
     /// more, so the user gets what is on the screen now.
     private var waitingThumbnails: [ThumbnailRequest] = []
 
     /// Who waits until each text is sent, by its request number.
-    private var outgoingTexts: [Int: CheckedContinuation<Result<Conversation.ID?, TextSendError>, Never>] = [:]
-    private var lastOutgoingText = 0
+    private var outgoingTexts: [Int32: CheckedContinuation<Result<Conversation.ID?, TextSendError>, Never>] = [:]
+    private var lastOutgoingText: Int32 = 0
     /// Those that the phone has not answered, also if nobody waits any more.
-    private var openOutgoingTexts: Set<Int> = []
+    private var openOutgoingTexts: Set<Int32> = []
 
     /// A picture of a notification. Without `data`, the phone has it no more.
     struct Picture {
@@ -61,19 +62,19 @@ final class DeviceSession {
     }
 
     /// Who waits for the result of each command, by its request number.
-    private var commands: [Int: CheckedContinuation<Result<Void, NotificationActionError>, Never>] = [:]
-    private var lastCommand = 0
+    private var commands: [Int32: CheckedContinuation<Result<Void, NotificationActionError>, Never>] = [:]
+    private var lastCommand: Int32 = 0
     /// Who waits for each picture, by its id.
     private var pictures: [String: CheckedContinuation<Result<Picture, NotificationActionError>, Never>] = [:]
     /// Commands and pictures that the phone has not answered. It also counts
     /// those that nobody waits for any more, because the phone does too.
     private var openRequests = 0
     /// Those that would be too many at once.
-    private var waitingRequests: [PeerMessage] = []
+    private var waitingRequests: [PeerMessage.Content] = []
 
     /// The files on their way. Handled off the main actor.
     private let transfers: FileTransfers
-    private var lastTransfer = 0
+    private var lastTransfer: Int32 = 0
     private var onReport: (Report) -> Void = { _ in }
     private var isOver = false
 
@@ -94,7 +95,7 @@ final class DeviceSession {
         do {
             try await channel.send(.hello(thisMac))
             switch try await channel.receive(timeout: .seconds(10)) {
-            case .hello(let phone) where phone.id == device.id && phone.kind == device.kind.rawValue:
+            case .hello(let phone) where phone.id == device.id && LinkedDevice.Kind(phone.kind) == device.kind:
                 let details = DeviceDetails(name: phone.name, model: phone.model, operatingSystem: phone.os, kind: device.kind)
                 return DeviceSession(channel: channel, phone: try details.validated())
             case .notLinked:
@@ -123,7 +124,7 @@ final class DeviceSession {
             channel.close()
             isOver = true
             transfers.end()
-            let listRequests = [Int](fileRequests.keys) + photoRequests.keys + albumRequests.keys
+            let listRequests = [Int32](fileRequests.keys) + photoRequests.keys + albumRequests.keys
                 + conversationRequests.keys + textRequests.keys + contactRequests.keys
             for id in listRequests { listFailed(id, .disconnected) }
             for id in outgoingTexts.keys { answerText(id, with: .failure(.unconfirmed)) }
@@ -143,7 +144,7 @@ final class DeviceSession {
             group.addTask { [queue] in
                 while true {
                     try await Task.sleep(for: pingInterval)
-                    queue.yield(.ping)
+                    queue.yield(.ping(.init()))
                 }
             }
             // Not on the main actor: a file comes in hundreds of messages each
@@ -161,7 +162,7 @@ final class DeviceSession {
 
     /// Everything but the content of files. On the main actor, like everyone
     /// who waits for an answer.
-    private func handle(_ message: PeerMessage) throws {
+    private func handle(_ message: PeerMessage.Content) throws {
         switch message {
         case .pong: break
         case .battery(let status) where status.isValid: onReport(.battery(status))
@@ -180,16 +181,16 @@ final class DeviceSession {
         case .contacts(let list) where list.isValid: answer(\.contactRequests, list.id, with: .success(list.page))
         case .textResult(let result):
             openOutgoingTexts.remove(result.request)
-            answerText(result.request, with: result.failure.map { .failure(.init($0)) } ?? .success(result.conversation))
+            answerText(result.request, with: result.hasFailure ? .failure(.init(result.failure)) : .success(result.hasConversation ? result.conversation : nil))
         case .notificationSync(let sync) where sync.isValid: onReport(.notificationSync(sync))
         case .notificationPosted(let notification) where notification.isValid: onReport(.notificationPosted(notification))
-        case .notificationsRemoved(let ids): onReport(.notificationsRemoved(ids))
+        case .notificationsRemoved(let removed): onReport(.notificationsRemoved(removed.ids))
         case .notificationResult(let result):
             requestAnswered()
-            answerCommand(result.request, with: result.failure.map { .failure(.init($0)) } ?? .success(()))
+            answerCommand(result.request, with: result.hasFailure ? .failure(.init(result.failure)) : .success(()))
         case .image(let image) where image.isValid:
             requestAnswered()
-            answerPicture(image.id, with: .success(.init(data: image.png)))
+            answerPicture(image.id, with: .success(.init(data: image.pngOrNil)))
         case .notLinked: throw Failure.notLinked
         default: throw SecureChannelError.unexpectedMessage
         }
@@ -197,8 +198,8 @@ final class DeviceSession {
 
     /// Asks the phone for the current value of `topics`, and for every change.
     /// It replaces the last subscription. Calling it again refreshes them.
-    func subscribe(to topics: [ReportTopic] = ReportTopic.allCases) {
-        queue.yield(.subscribe(topics.map(\.rawValue)))
+    func subscribe(to topics: [Subscribe.Topic] = Subscribe.allTopics) {
+        queue.yield(.subscribe(.init(topics: topics)))
     }
 
     /// Asks the phone for one page of a folder. Needs `run`, which reads the answer.
@@ -274,13 +275,13 @@ final class DeviceSession {
         }.get()
     }
 
-    private func answerText(_ request: Int, with result: Result<Conversation.ID?, TextSendError>) {
+    private func answerText(_ request: Int32, with result: Result<Conversation.ID?, TextSendError>) {
         outgoingTexts.removeValue(forKey: request)?.resume(returning: result)
     }
 
     /// - Parameter request: makes the message for a request number.
     private func list<Item>(
-        _ waiting: ReferenceWritableKeyPath<DeviceSession, Waiting<Item>>, _ timeout: Duration, _ request: (Int) -> PeerMessage
+        _ waiting: ReferenceWritableKeyPath<DeviceSession, Waiting<Item>>, _ timeout: Duration, _ request: (Int32) -> PeerMessage.Content
     ) async throws(FileListError) -> Page<Item> {
         guard !isOver else { throw .disconnected }
         lastListRequest += 1
@@ -299,12 +300,12 @@ final class DeviceSession {
 
     /// Does nothing if nobody waits any more: the answer came after the deadline.
     private func answer<Item>(
-        _ waiting: ReferenceWritableKeyPath<DeviceSession, Waiting<Item>>, _ id: Int, with result: Result<Page<Item>, FileListError>
+        _ waiting: ReferenceWritableKeyPath<DeviceSession, Waiting<Item>>, _ id: Int32, with result: Result<Page<Item>, FileListError>
     ) {
         self[keyPath: waiting].removeValue(forKey: id)?.resume(returning: result)
     }
 
-    private func listFailed(_ id: Int, _ error: FileListError) {
+    private func listFailed(_ id: Int32, _ error: FileListError) {
         answer(\.fileRequests, id, with: .failure(error))
         answer(\.photoRequests, id, with: .failure(error))
         answer(\.albumRequests, id, with: .failure(error))
@@ -348,7 +349,7 @@ final class DeviceSession {
     }
 
     /// Does nothing if nobody waits any more.
-    private func answerThumbnail(_ id: Int, with jpeg: Data?) {
+    private func answerThumbnail(_ id: Int32, with jpeg: Data?) {
         waitingThumbnails.removeAll { $0.id == id }
         thumbnailRequests.removeValue(forKey: id)?.resume(returning: jpeg)
     }
@@ -362,7 +363,7 @@ final class DeviceSession {
     /// older one would end the session.
     ///
     /// - Parameter command: makes the message for a request number.
-    func perform(timeout: Duration = .seconds(15), _ command: (Int) -> PeerMessage) async throws(NotificationActionError) {
+    func perform(timeout: Duration = .seconds(15), _ command: (Int32) -> PeerMessage.Content) async throws(NotificationActionError) {
         guard !isOver else { throw .disconnected }
         lastCommand += 1
         let id = lastCommand
@@ -389,11 +390,11 @@ final class DeviceSession {
         defer { deadline.cancel() }
         return try await withCheckedContinuation { continuation in
             pictures[id] = continuation
-            request(.loadImage(id: id))
+            request(.loadImage(.init(id: id)))
         }.get()
     }
 
-    private func answerCommand(_ id: Int, with result: Result<Void, NotificationActionError>) {
+    private func answerCommand(_ id: Int32, with result: Result<Void, NotificationActionError>) {
         commands.removeValue(forKey: id)?.resume(returning: result)
     }
 
@@ -401,7 +402,7 @@ final class DeviceSession {
         pictures.removeValue(forKey: id)?.resume(returning: result)
     }
 
-    private func request(_ message: PeerMessage) {
+    private func request(_ message: PeerMessage.Content) {
         guard openRequests < NotificationResult.maxOpen else { return waitingRequests.append(message) }
         openRequests += 1
         queue.yield(message)
@@ -432,7 +433,7 @@ final class DeviceSession {
         try await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 transfers.add(id, from: offset, to: receiver, continuation)
-                queue.yield(.downloadFile(.init(id: id, path: path, offset: offset, urgent: isUrgent ? true : nil)))
+                queue.yield(.downloadFile(.init(id: id, path: path, offset: offset, urgent: isUrgent)))
                 // Cancelled before it was added.
                 if Task.isCancelled { transfers.cancel(id) }
             }
@@ -444,7 +445,7 @@ final class DeviceSession {
     /// Tells the phone that it is not linked any more, then ends the session.
     /// Works before `run` too, which then sends only this.
     func unlink() {
-        queue.yield(.notLinked)
+        queue.yield(.notLinked(.init()))
         queue.finish()
     }
 }

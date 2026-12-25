@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// One row of the page. A stack holds the notifications of one app: closed, it
 /// is only its first card, and open, a row for each. So the list stays lazy,
@@ -52,7 +53,7 @@ extension [PhoneNotification] {
             guard app == nil || notification.app.id == app else { return false }
             return words.allSatisfy { word in
                 [notification.app.name, notification.title, notification.text].contains { $0.localizedStandardContains(word) }
-                    || notification.messages.contains { $0.text.localizedStandardContains(word) || $0.sender?.localizedStandardContains(word) == true }
+                    || notification.messages.contains { $0.text.localizedStandardContains(word) || $0.sender.localizedStandardContains(word) }
             }
         }
     }

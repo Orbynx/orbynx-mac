@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 extension BatteryStatus {
@@ -10,7 +11,7 @@ extension BatteryStatus {
         case .discharging: level <= 20 ? "Low battery" : "On battery"
         case .full: "Full"
         case .notCharging: "Not charging"
-        case .unknown: "Battery"
+        case .unspecified, .UNRECOGNIZED: "Battery"
         }
     }
 
@@ -21,7 +22,7 @@ extension BatteryStatus {
         case .usb: "USB"
         case .wireless: "Wireless"
         case .dock: "Dock"
-        case nil: nil as String?
+        case .unspecified, .UNRECOGNIZED: nil as String?
         }
         return [title, power].compactMap(\.self).joined(separator: " · ")
     }

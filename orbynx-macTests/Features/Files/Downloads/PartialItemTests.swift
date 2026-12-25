@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 

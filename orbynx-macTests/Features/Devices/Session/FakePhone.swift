@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import OrbynxNoise
+import OrbynxProtocol
 @testable import orbynx_mac
 
 /// A phone that announces a port and answers Macs like the Android app does,
@@ -15,30 +16,30 @@ final class FakePhone {
     /// Whether this phone still trusts the Mac.
     var isLinked = true
     /// Replaces its first answer.
-    var answer: PeerMessage?
+    var answer: PeerMessage.Content?
     /// It holds each Mac's `hello` back until this is false.
     var isSlow = false
     var answersPings = true
     /// What it answers to a subscription.
-    var reports: [PeerMessage] = []
+    var reports: [PeerMessage.Content] = []
     /// What it answers when it is asked for a folder.
-    var answerFiles: (FileListRequest) -> [PeerMessage] = { _ in [] }
+    var answerFiles: (FileListRequest) -> [PeerMessage.Content] = { _ in [] }
 
     /// What it answers to a command for its notifications, or when it is asked for a picture.
-    var answerNotifications: (PeerMessage) -> [PeerMessage] = { _ in [] }
+    var answerNotifications: (PeerMessage.Content) -> [PeerMessage.Content] = { _ in [] }
 
     /// What it answers when it is asked for albums, photos or a thumbnail.
-    var answerPhotos: (PeerMessage) -> [PeerMessage] = { _ in [] }
+    var answerPhotos: (PeerMessage.Content) -> [PeerMessage.Content] = { _ in [] }
 
     /// What it answers when it is asked for conversations, texts or contacts, or to send a text.
-    var answerTexts: (PeerMessage) -> [PeerMessage] = { _ in [] }
+    var answerTexts: (PeerMessage.Content) -> [PeerMessage.Content] = { _ in [] }
 
     /// What it answers when it is asked for a file.
-    var answerDownload: (FileDownloadRequest) -> [PeerMessage] = { _ in [] }
+    var answerDownload: (FileDownloadRequest) -> [PeerMessage.Content] = { _ in [] }
 
     private(set) var handshakes = 0
     /// Every message after the handshake, from all channels.
-    private(set) var received: [PeerMessage] = []
+    private(set) var received: [PeerMessage.Content] = []
     /// Like the real phone, it keeps only the newest.
     private(set) var session: SecureChannel?
 
@@ -55,10 +56,10 @@ final class FakePhone {
         }
     }
 
-    var details: DeviceDescription { .init(id: id, name: name, model: "Google Pixel 9", os: "Android 17", kind: "phone") }
-    var pings: Int { received.count { $0 == .ping } }
+    var details: DeviceDescription { .init(id: id, name: name, model: "Google Pixel 9", os: "Android 17", kind: .phone) }
+    var pings: Int { received.count { $0 == .ping(.init()) } }
     var greetings: Int { received.count { if case .hello = $0 { true } else { false } } }
-    var subscriptions: Int { received.count { $0 == .subscribe(["battery", "screenTime", "notifications", "texts"]) } }
+    var subscriptions: Int { received.count { $0 == .subscribe(.init(topics: [.battery, .screenTime, .notifications, .texts])) } }
 
     /// Links it with a Mac.
     @discardableResult
@@ -83,19 +84,19 @@ final class FakePhone {
         handshakes += 1
         received.append(try await channel.receive(timeout: .seconds(5)))
         while isSlow { try await Task.sleep(for: .milliseconds(5)) }
-        guard isLinked else { return try await channel.send(.notLinked) }
+        guard isLinked else { return try await channel.send(.notLinked(.init())) }
         session?.close()
         session = channel
         try await channel.send(answer ?? .hello(details))
         while true {
             let message = try await channel.receive(timeout: .seconds(30))
             received.append(message)
-            if message == .notLinked { return }
-            if message == .ping, answersPings { try await channel.send(.pong) }
+            if message == .notLinked(.init()) { return }
+            if message == .ping(.init()), answersPings { try await channel.send(.pong(.init())) }
             if case .subscribe = message { for report in reports { try await channel.send(report) } }
             if case .downloadFile(let request) = message { for answer in answerDownload(request) { try await channel.send(answer) } }
             switch message {
-            case .clearNotifications, .pressNotification, .snoozeNotification, .loadImage:
+            case .dismissNotifications, .pressNotification, .snoozeNotification, .loadImage:
                 for answer in answerNotifications(message) { try await channel.send(answer) }
             case .listAlbums, .listPhotos, .loadThumbnail:
                 for answer in answerPhotos(message) { try await channel.send(answer) }

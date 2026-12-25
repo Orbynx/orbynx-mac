@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// The notifications of one phone, and what this Mac's user does with them.
 ///
@@ -17,7 +18,7 @@ final class NotificationInbox {
     /// What happens to one notification on this Mac.
     enum Activity: Equatable {
         /// The phone was asked to press this action.
-        case pressing(action: Int)
+        case pressing(action: Int32)
         case failed(NotificationActionError)
     }
 
@@ -136,7 +137,7 @@ final class NotificationInbox {
             drafts[id] = nil
             undo?.ids.remove(id)
         }
-        let used = Set(all.values.flatMap { [$0.app.icon, $0.avatar] }.compactMap(\.self))
+        let used = Set(all.values.flatMap { [$0.app.iconOrNil, $0.avatarOrNil] }.compactMap(\.self))
         let unused = pictures.keys.filter { !used.contains($0) }
         if !unused.isEmpty { unused.forEach { pictures.removeValue(forKey: $0) } }
         show()
@@ -266,7 +267,7 @@ final class NotificationInbox {
     private func send(clearing ids: Set<String>) async {
         guard let session else { return fail(ids, .offline) }
         do {
-            try await session.perform { .clearNotifications(.init(request: $0, ids: ids.sorted())) }
+            try await session.perform { .dismissNotifications(.init(request: $0, ids: ids.sorted())) }
             await showIfItStays(ids)
         } catch .gone {
             await showIfItStays(ids)
@@ -320,7 +321,7 @@ final class NotificationInbox {
     private func nextPicture() -> String? {
         guard session != nil else { return nil }
         for notification in notifications {
-            for case let id? in [notification.app.icon, notification.avatar] where pictures[id] == nil && !loading.contains(id) {
+            for case let id? in [notification.app.iconOrNil, notification.avatarOrNil] where pictures[id] == nil && !loading.contains(id) {
                 loading.insert(id)
                 return id
             }
@@ -333,6 +334,6 @@ final class NotificationInbox {
         guard let session, let png = try? await session.picture(id) else { return }
         let picture = await Task.detached { png.data.flatMap(NotificationPicture.init) }.value
         // Not if the notification went away meanwhile.
-        if all.values.contains(where: { $0.app.icon == id || $0.avatar == id }) { pictures.updateValue(picture, forKey: id) }
+        if all.values.contains(where: { $0.app.iconOrNil == id || $0.avatarOrNil == id }) { pictures.updateValue(picture, forKey: id) }
     }
 }

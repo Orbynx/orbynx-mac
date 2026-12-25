@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// The albums of one phone, and which one the user is in. Everything stays in
 /// memory only.

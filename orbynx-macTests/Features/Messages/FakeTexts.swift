@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 @testable import orbynx_mac
 
 /// The texts and contacts of a made-up phone.
@@ -48,20 +49,20 @@ final class FakeTexts {
 
     /// The cursor is a position, which is enough here.
     private func list<Item>(_ name: String, _ page: PageRequest, _ all: () -> [Item]) async throws(FileListError) -> Page<Item> {
-        requests.append(name + (page.cursor.map { " @\($0)" } ?? ""))
+        requests.append(name + (page.hasCursor ? " @\(page.cursor)" : ""))
         let found = all()
         await pause()
         if let failure { throw failure }
-        let start = page.cursor.flatMap(Int.init) ?? 0
-        let end = min(start + page.limit, found.count)
+        let start = Int(page.cursor) ?? 0
+        let end = min(start + Int(page.limit), found.count)
         return Page(items: start < end ? Array(found[start..<end]) : [], next: end < found.count ? "\(end)" : nil, total: found.count)
     }
 
-    static func text(_ id: String, _ text: String = "Hi", time: Int64 = 1_798_100_000, mine: Bool = false, state: TextMessage.State? = nil) -> TextMessage {
+    static func text(_ id: String, _ text: String = "Hi", time: Int64 = 1_798_100_000, mine: Bool = false, state: TextMessage.State = .unspecified) -> TextMessage {
         .init(id: id, text: text, time: time, mine: mine, state: state)
     }
 
-    static func conversation(_ id: String, _ number: String, name: String? = nil, text: TextMessage = text("1"), unread: Int = 0, canReply: Bool = true) -> Conversation {
+    static func conversation(_ id: String, _ number: String, name: String? = nil, text: TextMessage = text("1"), unread: Int32 = 0, canReply: Bool = true) -> Conversation {
         .init(id: id, recipients: [.init(number: number, name: name)], text: text, unread: unread, canReply: canReply)
     }
 }

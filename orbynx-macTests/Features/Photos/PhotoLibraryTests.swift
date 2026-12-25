@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import OrbynxProtocol
 import Synchronization
 import Testing
 import UniformTypeIdentifiers
@@ -24,8 +25,8 @@ final class PhotoLibraryTests {
             #expect(album == "DCIM")
             requests.append(page)
             if let failure { throw failure }
-            let start = page.cursor.flatMap { cursor in stored.firstIndex { $0.taken < Int64(cursor)! } } ?? 0
-            let items = Array(stored[start...].prefix(page.limit))
+            let start = Int64(page.cursor).flatMap { cursor in stored.firstIndex { $0.taken < cursor } } ?? 0
+            let items = Array(stored[start...].prefix(Int(page.limit)))
             return Page(items: items, next: items.last == stored.last ? nil : "\(items.last!.taken)", total: stored.count)
         },
         thumbnail: { [self] _, _ in

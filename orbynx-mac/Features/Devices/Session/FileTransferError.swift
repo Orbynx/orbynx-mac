@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// Why a file could not be downloaded from a phone.
 nonisolated enum FileTransferError: Error, Equatable, Sendable {
@@ -24,8 +25,9 @@ nonisolated enum FileTransferError: Error, Equatable, Sendable {
         self = switch reason {
         case .noAccess: .noAccess
         case .notFound: .notFound
-        case .unreadable: .unreadable
         case .changed: .changed
+        // A newer phone may know more reasons.
+        case .unreadable, .unspecified, .UNRECOGNIZED: .unreadable
         }
     }
 

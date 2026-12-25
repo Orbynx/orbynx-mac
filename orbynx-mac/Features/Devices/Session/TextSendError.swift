@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// Why a phone did not send a text.
 nonisolated enum TextSendError: Error, Equatable, Sendable {
@@ -17,8 +18,9 @@ nonisolated enum TextSendError: Error, Equatable, Sendable {
         self = switch failure {
         case .noAccess: .noAccess
         case .noService: .noService
-        case .failed: .refused
         case .unconfirmed: .unconfirmed
+        // A newer phone may know more failures.
+        case .failed, .unspecified, .UNRECOGNIZED: .refused
         }
     }
 

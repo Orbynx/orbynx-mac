@@ -1,4 +1,5 @@
 import AppKit
+import OrbynxProtocol
 import SwiftUI
 import Testing
 @testable import orbynx_mac

@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// The photos of one month, for a heading in the grid.
 nonisolated struct PhotoMonth: Equatable, Identifiable, Sendable {
@@ -44,8 +45,8 @@ extension Photo {
 
     /// Such as "IMG_1.jpg · 3000 × 4000 · 4.8 MB".
     var detailText: String {
-        [file.displayName, width.flatMap { width in height.map { "\(width) × \($0)" } }, size.fileSizeText]
-            .compactMap(\.self).joined(separator: " · ")
+        let dimensions = hasWidth && hasHeight ? ["\(width) × \(height)"] : []
+        return ([file.displayName] + dimensions + [size.fileSizeText]).joined(separator: " · ")
     }
 }
 
@@ -62,7 +63,7 @@ extension Int {
 extension PhotoAlbum {
     /// The folder of its newest photo, such as "Pictures/Trips". `nil` without one.
     var location: String? {
-        cover.map { cover in cover.folders.map { FileEntry(name: $0, kind: .folder, modified: 0).displayName }.joined(separator: "/") }
+        coverOrNil.map { cover in cover.folders.map { FileEntry(name: $0, kind: .folder, modified: 0).displayName }.joined(separator: "/") }
     }
 }
 
@@ -73,7 +74,8 @@ extension PhotoAlbum.Kind {
         case .camera: "camera"
         case .favorites: "heart"
         case .screenshots: "camera.viewfinder"
-        case .folder: "photo.on.rectangle"
+        // A newer phone may know more kinds.
+        case .folder, .unspecified, .UNRECOGNIZED: "photo.on.rectangle"
         }
     }
 }

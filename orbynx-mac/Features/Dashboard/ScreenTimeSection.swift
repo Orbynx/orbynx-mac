@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// How long the device's screen was on: the week, the hours of one day and
@@ -137,7 +138,7 @@ private struct AppUsageCard: View {
 
     /// Time in apps that the phone did not list. Two apps side by side count
     /// twice in the list, so this can be too low, but never too high.
-    private var others: Int { max(0, day.seconds - day.apps.reduce(0) { $0 + $1.seconds }) }
+    private var others: Int { Int(max(0, day.seconds - day.apps.reduce(0) { $0 + $1.seconds })) }
 
     var body: some View {
         let apps = showsAll ? day.apps : Array(day.apps.prefix(Self.short))
@@ -198,7 +199,7 @@ private struct AppRow: View {
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    Text(app.seconds.durationText)
+                    Text(Int(app.seconds).durationText)
                         .font(Theme.caption)
                         .monospacedDigit()
                         .foregroundStyle(Theme.secondaryInk)

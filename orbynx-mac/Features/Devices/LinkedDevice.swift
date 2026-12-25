@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// A device shown in the device list: a read-only snapshot of a
 /// `TrustedDevice` record, built by `TrustedDeviceStore`, plus the live status
@@ -8,6 +9,15 @@ nonisolated struct LinkedDevice: Identifiable, Equatable, Sendable {
     nonisolated enum Kind: String, Sendable {
         case phone
         case tablet
+
+        /// `nil` for a computer, or for one that this version doesn't know.
+        init?(_ kind: DeviceDescription.Kind) {
+            switch kind {
+            case .phone: self = .phone
+            case .tablet: self = .tablet
+            case .computer, .unspecified, .UNRECOGNIZED: return nil
+            }
+        }
 
         var title: String {
             switch self {

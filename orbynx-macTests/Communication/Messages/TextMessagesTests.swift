@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -23,7 +24,7 @@ struct TextMessagesTests {
     }
 
     private func conversation(
-        id: String = "3", recipients: [Conversation.Recipient] = [.init(number: "123", name: "Maya")], text: String = "Hi", time: Int64 = 1, unread: Int = 0
+        id: String = "3", recipients: [Conversation.Recipient] = [.init(number: "123", name: "Maya")], text: String = "Hi", time: Int64 = 1, unread: Int32 = 0
     ) -> Conversation {
         .init(id: id, recipients: recipients, text: .init(id: "1", text: text, time: time, mine: false), unread: unread, canReply: true)
     }

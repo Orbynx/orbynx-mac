@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -68,7 +69,7 @@ struct MessageBrowserTests {
     // MARK: - Unread
 
     /// The phone counts the texts that nobody has read, like the Android app does.
-    private func arrived(_ id: String, unread: Int) {
+    private func arrived(_ id: String, unread: Int32) {
         phone.texts["1"]?.insert(FakeTexts.text(id), at: 0)
         phone.conversations[0] = FakeTexts.conversation("1", "+15550100", name: "Maya", text: FakeTexts.text(id), unread: unread)
     }

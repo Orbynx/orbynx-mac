@@ -1,5 +1,6 @@
 import AppKit
 import OrbynxNoise
+import OrbynxProtocol
 import SwiftUI
 import Testing
 @testable import orbynx_mac

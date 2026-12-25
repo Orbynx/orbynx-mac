@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Synchronization
 
 /// A file or folder that is not complete yet, next to where it will be. It has

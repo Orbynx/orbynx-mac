@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The dialog for a new message: who gets it, from the phone's contacts or as
@@ -85,7 +86,7 @@ struct NewMessageView: View {
                 }
                 ForEach(message.contacts.items) { contact in
                     SuggestionRow(
-                        name: contact.name, title: contact.name, detail: [contact.number, contact.type].compactMap(\.self).joined(separator: " · "),
+                        name: contact.name, title: contact.name, detail: [contact.number, contact.typeOrNil].compactMap(\.self).joined(separator: " · "),
                         isAdded: message.isAdded(contact.number)
                     ) {
                         message.toggle(contact)

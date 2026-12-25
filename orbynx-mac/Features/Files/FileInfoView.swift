@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// Everything the phone told about one file or folder. Shown in a popover.
@@ -27,7 +28,7 @@ struct FileInfoView: View {
                     row("Contains", entry.sizeText ?? "Not readable")
                 } else {
                     row("Size", size)
-                    row("Type", entry.type ?? "Unknown")
+                    row("Type", entry.typeOrNil ?? "Unknown")
                 }
                 row("Modified", entry.modifiedDate.formatted(date: .long, time: .shortened))
                 row("Location", (["Internal storage"] + path).joined(separator: " › "))
@@ -39,7 +40,7 @@ struct FileInfoView: View {
     }
 
     private var size: String {
-        guard let size = entry.size else { return "Unknown" }
+        guard let size = entry.sizeOrNil else { return "Unknown" }
         return size < 1000 ? "\(size) bytes" : "\(size.fileSizeText) (\(size.formatted()) bytes)"
     }
 

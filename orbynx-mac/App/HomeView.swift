@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The window after the launch animation: the sidebar, and next to it the list

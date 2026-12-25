@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The small picture of a photo, cut to a square. It loads itself.

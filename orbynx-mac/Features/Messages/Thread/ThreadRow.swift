@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// One row of a conversation: a day, or the bubble of a text. No views.
 struct ThreadRow: Equatable, Identifiable {
@@ -45,7 +46,7 @@ struct ThreadRow: Equatable, Identifiable {
             let state: Bubble.State = switch text.state {
             case .sending: .sending
             case .failed: .failed(reasons[text.id])
-            case nil: .done
+            case .unspecified, .UNRECOGNIZED: .done
             }
             return (ids[text.id] ?? text.id, Bubble(text: text.text, date: Date(timeIntervalSince1970: TimeInterval(text.time)), mine: text.mine, state: state))
         } + outgoing.map { text in

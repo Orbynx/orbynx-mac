@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// Why something could not be done with a phone's notification.
 nonisolated enum NotificationActionError: Error, Equatable, Sendable {
@@ -24,7 +25,8 @@ nonisolated enum NotificationActionError: Error, Equatable, Sendable {
         case .gone: .gone
         case .changed: .changed
         case .locked: .locked
-        case .failed: .failed
+        // A newer phone may know more failures.
+        case .failed, .unspecified, .UNRECOGNIZED: .failed
         }
     }
 }

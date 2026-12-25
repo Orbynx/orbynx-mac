@@ -1,3 +1,5 @@
+import OrbynxProtocol
+
 /// What the Messages page needs from the connected phones.
 struct MessageSource {
     /// `nil` while nothing may be asked. See `DeviceConnections.textsState`.

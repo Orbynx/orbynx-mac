@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// What the photos need from the connected phones.
 struct PhotoSource {

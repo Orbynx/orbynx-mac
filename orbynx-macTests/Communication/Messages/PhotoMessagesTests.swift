@@ -1,11 +1,12 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
 @Suite("PhotoMessages")
 struct PhotoMessagesTests {
     private func photo(
-        id: String = "1", _ path: String = "DCIM/a.jpg", taken: Int64 = 1, size: Int64 = 1, type: String? = nil, width: Int? = nil, height: Int? = nil
+        id: String = "1", _ path: String = "DCIM/a.jpg", taken: Int64 = 1, size: Int64 = 1, type: String? = nil, width: Int32? = nil, height: Int32? = nil
     ) -> Photo {
         .init(id: id, path: path, taken: taken, size: size, type: type, width: width, height: height)
     }
@@ -24,7 +25,7 @@ struct PhotoMessagesTests {
     }
 
     @Test func albumsOutsideTheContractAreInvalid() {
-        func album(id: String = "DCIM/Trips", name: String = "Trips", count: Int = 1, cover: Photo? = nil) -> PhotoAlbum {
+        func album(id: String = "DCIM/Trips", name: String = "Trips", count: Int32 = 1, cover: Photo? = nil) -> PhotoAlbum {
             .init(id: id, name: name, kind: .folder, count: count, cover: cover)
         }
         #expect(album().isValid && album(id: "/recents", count: 0, cover: photo()).isValid)
@@ -38,9 +39,9 @@ struct PhotoMessagesTests {
         #expect(album(name: "a\u{202E}b\n").displayName == "a\u{FFFD}b\u{FFFD}")
     }
 
-    @Test func aNewerPhoneCanHaveMoreKindsOfAlbums() throws {
-        let json = #"{"id":"/people","name":"People","kind":"people","count":2,"later":1}"#
-        #expect(try JSONDecoder().decode(PhotoAlbum.self, from: Data(json.utf8)) == .init(id: "/people", name: "People", kind: .folder, count: 2))
+    @Test func aNewerPhoneCanHaveMoreKindsOfAlbums() {
+        let album = PhotoAlbum(id: "/people", name: "People", kind: .UNRECOGNIZED(9), count: 2)
+        #expect(album.isValid && album.kind.symbol == PhotoAlbum.Kind.folder.symbol)
     }
 
     @Test func aPhotoIsDownloadedLikeAFile() {

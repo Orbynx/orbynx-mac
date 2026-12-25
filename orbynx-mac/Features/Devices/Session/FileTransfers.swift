@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Synchronization
 
 /// Takes the content of one file while it arrives. Called one at a time, off
@@ -25,19 +26,19 @@ nonisolated final class FileTransfers: Sendable {
         var missing: Int64?
     }
 
-    private let transfers = Mutex<[Int: Transfer]>([:])
-    private let send: @Sendable (PeerMessage) -> Void
+    private let transfers = Mutex<[Int32: Transfer]>([:])
+    private let send: @Sendable (PeerMessage.Content) -> Void
 
-    init(send: @escaping @Sendable (PeerMessage) -> Void) { self.send = send }
+    init(send: @escaping @Sendable (PeerMessage.Content) -> Void) { self.send = send }
 
     /// `continuation` is resumed when the transfer is over, for any reason.
-    func add(_ id: Int, from offset: Int64, to receiver: any FileReceiver, _ continuation: CheckedContinuation<Outcome, Never>) {
+    func add(_ id: Int32, from offset: Int64, to receiver: any FileReceiver, _ continuation: CheckedContinuation<Outcome, Never>) {
         transfers.withLock { $0[id] = Transfer(offset: offset, receiver: receiver, continuation: continuation) }
     }
 
     /// Stops a transfer, also on the phone. Does nothing if it is over.
-    func cancel(_ id: Int, because error: FileTransferError = .cancelled) {
-        if finish(id, .failure(error)) { send(.cancelDownload(id: id)) }
+    func cancel(_ id: Int32, because error: FileTransferError = .cancelled) {
+        if finish(id, .failure(error)) { send(.cancelDownload(.init(id: id))) }
     }
 
     /// The session is over.
@@ -48,7 +49,7 @@ nonisolated final class FileTransfers: Sendable {
     /// - Returns: `false` if the message is not about the content of a file.
     /// - Throws: `unexpectedMessage` if the phone breaks the contract. The
     ///   session must end then.
-    func handle(_ message: PeerMessage) throws(SecureChannelError) -> Bool {
+    func handle(_ message: PeerMessage.Content) throws(SecureChannelError) -> Bool {
         switch message {
         case .fileStart(let start):
             let receiver = try transfers.withLock { transfers throws(SecureChannelError) -> (any FileReceiver)? in
@@ -59,18 +60,19 @@ nonisolated final class FileTransfers: Sendable {
             }
             deliver(start.id) { () throws(FileTransferError) in try receiver?.start(start) }
         case .fileData(let data):
+            guard !data.content.isEmpty else { throw .unexpectedMessage }
             let receiver = try transfers.withLock { transfers throws(SecureChannelError) -> (any FileReceiver)? in
                 guard let transfer = transfers[data.id] else { return nil }
-                guard let missing = transfer.missing, missing >= data.bytes.count else { throw .unexpectedMessage }
-                transfers[data.id]?.missing = missing - Int64(data.bytes.count)
+                guard let missing = transfer.missing, missing >= data.content.count else { throw .unexpectedMessage }
+                transfers[data.id]?.missing = missing - Int64(data.content.count)
                 return transfer.receiver
             }
             // Not under the lock: a slow disk must not hold up a cancel.
-            deliver(data.id) { () throws(FileTransferError) in try receiver?.write(data.bytes) }
-        case .fileEnd(let id):
-            let isComplete = transfers.withLock { $0[id].map { $0.missing == 0 } ?? true }
+            deliver(data.id) { () throws(FileTransferError) in try receiver?.write(data.content) }
+        case .fileEnd(let end):
+            let isComplete = transfers.withLock { $0[end.id].map { $0.missing == 0 } ?? true }
             guard isComplete else { throw .unexpectedMessage }
-            finish(id, .success(()))
+            finish(end.id, .success(()))
         case .downloadFailed(let failure):
             finish(failure.id, .failure(FileTransferError(failure.reason)))
         default:
@@ -79,12 +81,12 @@ nonisolated final class FileTransfers: Sendable {
         return true
     }
 
-    private func deliver(_ id: Int, _ body: () throws(FileTransferError) -> Void) {
+    private func deliver(_ id: Int32, _ body: () throws(FileTransferError) -> Void) {
         do { try body() } catch { cancel(id, because: error) }
     }
 
     @discardableResult
-    private func finish(_ id: Int, _ outcome: Outcome) -> Bool {
+    private func finish(_ id: Int32, _ outcome: Outcome) -> Bool {
         guard let transfer = transfers.withLock({ $0.removeValue(forKey: id) }) else { return false }
         transfer.continuation.resume(returning: outcome)
         return true

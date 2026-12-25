@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The battery as the core of the Orbynx mark: a ring that fills up to the
@@ -103,6 +104,6 @@ struct BatteryOrbit: View {
     }
 
     private func show(_ battery: BatteryStatus?) {
-        withAnimation(.spring(response: 1.1, dampingFraction: 0.85).delay(shownLevel == 0 ? 0.25 : 0)) { shownLevel = battery?.level ?? 0 }
+        withAnimation(.spring(response: 1.1, dampingFraction: 0.85).delay(shownLevel == 0 ? 0.25 : 0)) { shownLevel = Int(battery?.level ?? 0) }
     }
 }

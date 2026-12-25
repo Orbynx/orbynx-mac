@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The first screen: the devices linked to this Mac, and the way to link

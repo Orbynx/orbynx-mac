@@ -1,20 +1,21 @@
-/// Which part of a long list to send. Shared contract with Android.
-nonisolated struct PageRequest: Codable, Equatable, Sendable {
+import OrbynxProtocol
+
+nonisolated extension PageRequest {
     static let maxLimit = 200
 
-    /// The most items to send, 1 to `maxLimit`. A page can have fewer and
-    /// still not be the last.
-    let limit: Int
-    /// `Page.next` of the page before, unchanged. `nil` for the first page.
-    let cursor: String?
-
+    /// - Parameters:
+    ///   - limit: 1 to `maxLimit`. A page can have fewer and still not be the last.
+    ///   - cursor: `Page.next` of the page before, unchanged. `nil` for the first page.
     init(limit: Int = 100, cursor: String? = nil) {
-        (self.limit, self.cursor) = (limit, cursor)
+        self.init()
+        self.limit = Int32(limit)
+        if let cursor { self.cursor = cursor }
     }
 }
 
-/// One part of a long list. Shared contract with Android.
-nonisolated struct Page<Item: Codable & Equatable & Sendable>: Codable, Equatable, Sendable {
+/// One part of a long list. Every message with a list has these three fields,
+/// and this is what they have in common.
+nonisolated struct Page<Item: Equatable & Sendable>: Equatable, Sendable {
     let items: [Item]
     /// Where the next page starts. Only the phone knows what it means. `nil`
     /// on the last page.

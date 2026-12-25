@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 
 /// One macOS notification. macOS keeps its text until it is removed.
 nonisolated struct Banner: Equatable, Identifiable, Sendable {
@@ -101,7 +102,7 @@ final class BannerCenter {
         var text = notification.text
         if let message = notification.messages.last {
             // In a group, the title is the group's name.
-            let sender = message.sender.flatMap { $0 == notification.title ? nil : $0 }
+            let sender = message.senderOrNil.flatMap { $0 == notification.title ? nil : $0 }
             text = sender.map { "\($0): \(message.text)" } ?? message.text
         }
         let source = connections.devices.count > 1 ? "\(notification.app.name) on \(device.name)" : notification.app.name

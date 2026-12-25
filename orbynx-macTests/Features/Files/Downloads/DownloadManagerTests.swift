@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -65,7 +66,7 @@ final class DownloadManagerTests {
                 sessions: { Dictionary(uniqueKeysWithValues: connection.ids.map { ($0, connection.session) }) },
                 list: { [unowned self] _, path, page throws(FileListError) in
                     guard let entries = folders[path] else { throw .unreadable }
-                    let start = page.cursor.flatMap(Int.init) ?? 0, end = min(entries.count, start + 2)
+                    let start = Int(page.cursor) ?? 0, end = min(entries.count, start + 2)
                     return Page(items: Array(entries[start..<end]), next: end < entries.count ? "\(end)" : nil, total: entries.count)
                 },
                 fetch: { [unowned self] _, path, offset, receiver throws(FileTransferError) in try await send(path, offset, receiver) }

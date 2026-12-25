@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// One notification: who, what, and what can be done with it. All text on it
@@ -167,7 +168,7 @@ struct NotificationCard: View, Equatable {
             EmptyView()
         } else if isReplying, let reply {
             ReplyField(
-                title: notification.title.isEmpty ? notification.app.name : notification.title, choices: reply.choices ?? [],
+                title: notification.title.isEmpty ? notification.app.name : notification.title, choices: reply.choices,
                 text: $draft, phase: phase, isEnabled: isConnected, shape: shape,
                 onSend: { send($0, with: reply) }, onCancel: { closeReply() }
             )
@@ -295,7 +296,7 @@ private struct ChatBubbles: View {
     var body: some View {
         VStack(spacing: 5) {
             ForEach(messages, id: \.self) { message in
-                bubble(message.text, sender: message.sender == title ? nil : message.sender, isMine: message.mine)
+                bubble(message.text, sender: message.sender == title ? nil : message.senderOrNil, isMine: message.mine)
             }
             if showsOutgoing, let outgoing {
                 bubble(outgoing, sender: nil, isMine: true)
@@ -323,13 +324,6 @@ private struct ChatBubbles: View {
         }
         .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
         .padding(isMine ? .leading : .trailing, 60)
-    }
-}
-
-extension PhoneNotification.Message: Hashable {
-    nonisolated func hash(into hasher: inout Hasher) {
-        hasher.combine(text)
-        hasher.combine(time)
     }
 }
 

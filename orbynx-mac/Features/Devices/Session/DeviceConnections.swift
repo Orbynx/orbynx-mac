@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Observation
+import OrbynxProtocol
 
 /// Keeps a session open with every linked phone that is on the network. The
 /// only source of a device's status.

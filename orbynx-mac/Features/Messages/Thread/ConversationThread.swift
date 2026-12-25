@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// A text that was written on this Mac, until the phone lists it.
 struct OutgoingText: Equatable, Identifiable {

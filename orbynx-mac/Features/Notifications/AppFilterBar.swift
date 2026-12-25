@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The apps that have notifications, to show only those of one.
@@ -16,7 +17,7 @@ struct AppFilterBar: View {
                 chip(nil, title: "All", count: total) { EmptyView() }
                 ForEach(apps) { item in
                     chip(item.id, title: item.app.name, count: item.count) {
-                        AppIcon(app: item.app, picture: item.app.icon.flatMap { pictures[$0] ?? nil }, size: 18)
+                        AppIcon(app: item.app, picture: item.app.iconOrNil.flatMap { pictures[$0] ?? nil }, size: 18)
                     }
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }

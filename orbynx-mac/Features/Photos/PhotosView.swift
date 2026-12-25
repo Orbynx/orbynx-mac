@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The Photos page of one linked device: look through its albums and the photos

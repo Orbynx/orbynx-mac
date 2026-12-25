@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Observation
 import OrbynxNoise
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -313,7 +314,7 @@ final class DeviceConnectionsTests {
         let phone = try await connectedPhone()
         defer { phone.stop() }
         phone.isLinked = false
-        try await phone.session?.send(.notLinked)
+        try await phone.session?.send(.notLinked(.init()))
         try await eventually("removed") { status() == .removed }
         try await waitForRetries()
         #expect(phone.handshakes == 1)
@@ -339,7 +340,7 @@ final class DeviceConnectionsTests {
     /// Linked again, but gone before it could connect.
     @Test func linkingAgainForgetsTheRemoval() async throws {
         let phone = try await connectedPhone()
-        try await phone.session?.send(.notLinked)
+        try await phone.session?.send(.notLinked(.init()))
         try await eventually("removed") { status() == .removed }
         phone.stop()
         connections.linked("phone-1")
@@ -351,7 +352,7 @@ final class DeviceConnectionsTests {
         defer { phone.stop() }
         try connections.unlink("phone-1")
         #expect(connections.devices.isEmpty)
-        try await eventually("told") { phone.received.last == .notLinked && phone.session == nil }
+        try await eventually("told") { phone.received.last == .notLinked(.init()) && phone.session == nil }
         try await waitForRetries()
         #expect(phone.handshakes == 1)
     }
@@ -365,7 +366,7 @@ final class DeviceConnectionsTests {
         try await eventually("connecting") { !phone.received.isEmpty }
         try connections.unlink("phone-1")
         phone.isSlow = false
-        try await eventually("told") { phone.received.last == .notLinked }
+        try await eventually("told") { phone.received.last == .notLinked(.init()) }
         #expect(store.devices.isEmpty)
         try await waitForRetries()
         #expect(phone.handshakes == 1)

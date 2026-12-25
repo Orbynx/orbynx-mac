@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// The conversations of one phone, the search in them, and which one is open.
 /// Everything stays in memory only.
@@ -97,7 +98,7 @@ final class MessageBrowser {
 
     /// How many texts to show as new.
     func unread(in conversation: Conversation) -> Int {
-        seen[conversation.id] == newestText(of: conversation) ? 0 : conversation.unread
+        seen[conversation.id] == newestText(of: conversation) ? 0 : Int(conversation.unread)
     }
 
     /// In a search, `conversation.text` is the one that was found.

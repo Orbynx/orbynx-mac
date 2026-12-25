@@ -1,5 +1,6 @@
 import Foundation
 import OrbynxNoise
+import OrbynxProtocol
 
 nonisolated enum SecureChannelError: Error, Equatable, Sendable {
     /// The peer does not hold the expected key, or a message was altered.
@@ -86,7 +87,7 @@ nonisolated final class SecureChannel: Sendable {
         }
     }
 
-    func send(_ message: PeerMessage) async throws(SecureChannelError) {
+    func send(_ message: PeerMessage.Content) async throws(SecureChannelError) {
         do {
             try await connection.send(session.encrypt(plaintext: message.encoded()))
         } catch {
@@ -95,10 +96,10 @@ nonisolated final class SecureChannel: Sendable {
         }
     }
 
-    func receive(timeout: Duration) async throws(SecureChannelError) -> PeerMessage {
+    func receive(timeout: Duration) async throws(SecureChannelError) -> PeerMessage.Content {
         do {
             let ciphertext = try await connection.receive(timeout: timeout)
-            return try PeerMessage(decoding: session.decrypt(ciphertext: ciphertext))
+            return try PeerMessage.Content(decoding: session.decrypt(ciphertext: ciphertext))
         } catch {
             close()
             switch error {

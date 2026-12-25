@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The left side of the window: the logo, which opens and closes the sidebar,

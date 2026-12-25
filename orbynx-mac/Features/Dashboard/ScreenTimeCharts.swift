@@ -1,4 +1,5 @@
 import Charts
+import OrbynxProtocol
 import SwiftUI
 
 /// The week as bars, where a click picks a day, and the hours of that day.
@@ -12,12 +13,12 @@ struct ScreenTimeCharts: View {
     /// The bars grow from the baseline when they first appear.
     @State private var growth = 0.0
 
-    private var average: Int { days.isEmpty ? 0 : days.reduce(0) { $0 + $1.seconds } / days.count }
+    private var average: Int { days.isEmpty ? 0 : days.reduce(0) { $0 + Int($1.seconds) } / days.count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(selected.seconds.durationText)
+                Text(Int(selected.seconds).durationText)
                     .font(.system(size: 36, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.ink)
                     .contentTransition(.numericText(value: Double(selected.seconds)))
@@ -43,7 +44,7 @@ struct ScreenTimeCharts: View {
     // MARK: - Week
 
     private var week: some View {
-        let scale = DurationScale(longest: days.map(\.seconds).max() ?? 0)
+        let scale = DurationScale(longest: Int(days.map(\.seconds).max() ?? 0))
         return Chart {
             ForEach(days) { day in
                 let isSelected = day.date == selected.date
@@ -54,9 +55,9 @@ struct ScreenTimeCharts: View {
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5, style: .continuous))
                 .foregroundStyle(Theme.primary.opacity(isSelected ? 1 : hoveredDate == day.date ? 0.42 : 0.24))
                 .accessibilityLabel(day.title(isToday: day.date == days.last?.date))
-                .accessibilityValue(day.seconds.durationText)
+                .accessibilityValue(Int(day.seconds).durationText)
                 .annotation(position: .top, spacing: 5, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                    if hoveredDate == day.date { ChartTip(title: day.weekday, seconds: day.seconds) }
+                    if hoveredDate == day.date { ChartTip(title: day.weekday, seconds: Int(day.seconds)) }
                 }
             }
         }
@@ -88,7 +89,7 @@ struct ScreenTimeCharts: View {
     // MARK: - Hours
 
     private var hours: some View {
-        let scale = DurationScale(longest: selected.hours.max() ?? 0)
+        let scale = DurationScale(longest: Int(selected.hours.max() ?? 0))
         return Chart {
             ForEach(Array(selected.hours.enumerated()), id: \.offset) { hour, seconds in
                 // Not a `BarMark`: it has no width on a scale of numbers.
@@ -99,9 +100,9 @@ struct ScreenTimeCharts: View {
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3, style: .continuous))
                 .foregroundStyle(Theme.primary.opacity(hoveredHour == nil || hoveredHour == hour ? 0.85 : 0.35))
                 .accessibilityLabel(Self.name(ofHour: hour))
-                .accessibilityValue(seconds.durationText)
+                .accessibilityValue(Int(seconds).durationText)
                 .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                    if hoveredHour == hour { ChartTip(title: Self.name(ofHour: hour), seconds: seconds) }
+                    if hoveredHour == hour { ChartTip(title: Self.name(ofHour: hour), seconds: Int(seconds)) }
                 }
             }
         }

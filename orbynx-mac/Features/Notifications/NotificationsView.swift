@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The Notifications page of one linked device: read them, answer them, press
@@ -180,7 +181,7 @@ struct NotificationsView: View {
         case .card(let notification, let behind):
             NotificationCard(
                 notification: notification, behind: behind,
-                icon: inbox.picture(notification.app.icon), avatar: inbox.picture(notification.avatar),
+                icon: inbox.picture(notification.app.iconOrNil), avatar: inbox.picture(notification.avatarOrNil),
                 activity: inbox.activities[notification.id], isArriving: inbox.arrivals.contains(notification.id),
                 isConnected: inbox.isConnected, inbox: inbox, isSelected: selected == notification.id,
                 isReplying: replying == notification.id,

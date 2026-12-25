@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import OrbynxProtocol
 import Synchronization
 import UniformTypeIdentifiers
 

@@ -1,4 +1,5 @@
 import Foundation
+import OrbynxProtocol
 import Testing
 @testable import orbynx_mac
 
@@ -12,7 +13,7 @@ struct ThisMacTests {
         let first = DeviceDescription.thisMac(defaults: defaults)
         TestLog.log("\(first)")
         #expect(UUID(uuidString: first.id) != nil)
-        #expect(first.kind == "computer")
+        #expect(first.kind == .computer)
         #expect(first.os.hasPrefix("macOS "))
         #expect(!first.model.isEmpty)
         #expect(DeviceDescription.thisMac(defaults: defaults) == first)

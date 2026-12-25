@@ -1,5 +1,6 @@
 import Foundation
 import OrbynxNoise
+import OrbynxProtocol
 import Synchronization
 import Testing
 @testable import orbynx_mac
@@ -7,7 +8,7 @@ import Testing
 /// One session with a simulated phone over loopback TCP.
 @Suite("DeviceSession", .timeLimit(.minutes(1)))
 struct DeviceSessionTests {
-    static let mac = DeviceDescription(id: "mac-1", name: "Mac", model: "Mac15,3", os: "macOS 27.2", kind: "computer")
+    static let mac = DeviceDescription(id: "mac-1", name: "Mac", model: "Mac15,3", os: "macOS 27.2", kind: .computer)
     private let store = try! TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true))
 
     private func channel(to phone: FakePhone) async throws -> SecureChannel {
@@ -40,8 +41,8 @@ struct DeviceSessionTests {
         let phone = try await FakePhone()
         defer { phone.stop() }
         var wrongId = phone.details, wrongKind = phone.details, badName = phone.details
-        (wrongId.id, wrongKind.kind, badName.name) = ("phone-2", "tablet", "a\nb")
-        for answer in [PeerMessage.hello(wrongId), .hello(wrongKind), .hello(badName), .pong, .pairConfirm] {
+        (wrongId.id, wrongKind.kind, badName.name) = ("phone-2", .tablet, "a\nb")
+        for answer in [PeerMessage.Content.hello(wrongId), .hello(wrongKind), .hello(badName), .pong(.init()), .pairConfirm(.init())] {
             phone.answer = answer
             await #expect(throws: (any Error).self, "\(answer)") { try await open(phone) }
             try await eventually("the Mac hangs up after \(answer)") { phone.session == nil }
@@ -56,7 +57,7 @@ struct DeviceSessionTests {
 
         phone.isLinked = true
         let session = try await open(phone)
-        try await phone.session?.send(.notLinked)
+        try await phone.session?.send(.notLinked(.init()))
         await #expect(throws: DeviceSession.Failure.notLinked) { try await session.run() }
     }
 
@@ -71,7 +72,7 @@ struct DeviceSessionTests {
             // The timeout closes the connection, and a ping can notice that first.
             [.network(.timedOut), .network(.connectionClosed)].contains(error as? SecureChannelError)
         }
-        for message in [PeerMessage.ping, .hello(phone.details), .pairAccept] {
+        for message in [PeerMessage.Content.ping(.init()), .hello(phone.details), .pairAccept(.init())] {
             let session = try await open(phone)
             try await phone.session?.send(message)
             await #expect(throws: SecureChannelError.unexpectedMessage) { try await session.run() }
@@ -98,7 +99,7 @@ struct DeviceSessionTests {
     @Test func reportsOutsideTheContractEndIt() async throws {
         let phone = try await FakePhone()
         defer { phone.stop() }
-        for report in [PeerMessage.battery(.init(level: 101, state: .full)), .screenTime(.init(access: true, days: [PeerMessageTests.day, PeerMessageTests.day]))] {
+        for report in [PeerMessage.Content.battery(.init(level: 101, state: .full)), .screenTime(.init(access: true, days: [PeerMessageTests.day, PeerMessageTests.day]))] {
             phone.reports = [report]
             let session = try await open(phone)
             session.subscribe()
@@ -114,13 +115,13 @@ struct DeviceSessionTests {
         let phone = try await FakePhone()
         defer { phone.stop() }
         // The second request is answered first, and once more than it was asked.
-        var held: [PeerMessage] = []
+        var held: [PeerMessage.Content] = []
         phone.answerFiles = { request in
             if request.path == "first" {
                 held = [.files(.init(id: request.id, page: Self.page))]
                 return []
             }
-            let failure = PeerMessage.filesFailed(.init(id: request.id, reason: .noAccess))
+            let failure = PeerMessage.Content.filesFailed(.init(id: request.id, reason: .noAccess))
             return [failure, failure] + held
         }
         let session = try await open(phone)
@@ -185,8 +186,8 @@ struct DeviceSessionTests {
         }
     }
 
-    private nonisolated static func parts(_ id: Int, _ parts: [String], size: Int64) -> [PeerMessage] {
-        [.fileStart(.init(id: id, size: size, modified: 5))] + parts.map { .fileData(.init(id: id, bytes: Data($0.utf8))) }
+    private nonisolated static func parts(_ id: Int32, _ parts: [String], size: Int64) -> [PeerMessage.Content] {
+        [.fileStart(.init(id: id, size: size, modified: 5))] + parts.map { .fileData(.init(id: id, content: Data($0.utf8))) }
     }
 
     @Test func filesArriveNextToEverythingElse() async throws {
@@ -197,7 +198,7 @@ struct DeviceSessionTests {
         phone.answerDownload = { request in
             guard request.id == 2 else { return [] }
             let (a, b) = (Self.parts(1, ["ab", "cd"], size: 4), Self.parts(2, ["xy"], size: 10))
-            return [a[0], b[0], a[1], b[1], a[2], .fileEnd(id: 1), .fileEnd(id: 2)]
+            return [a[0], b[0], a[1], b[1], a[2], .fileEnd(.init(id: 1)), .fileEnd(.init(id: 2))]
         }
         let session = try await open(phone)
         let run = Task { try await session.run(pingInterval: .milliseconds(20)) }
@@ -218,15 +219,15 @@ struct DeviceSessionTests {
         let phone = try await FakePhone()
         defer { phone.stop() }
         phone.answerDownload = { request in
-            Self.parts(request.id, ["ab"], size: 4) + [request.path == "disk" ? .fileData(.init(id: request.id, bytes: Data("cd".utf8))) : .downloadFailed(.init(id: request.id, reason: .changed))]
+            Self.parts(request.id, ["ab"], size: 4) + [request.path == "disk" ? .fileData(.init(id: request.id, content: Data("cd".utf8))) : .downloadFailed(.init(id: request.id, reason: .changed))]
         }
         let session = try await open(phone)
         let run = Task { try await session.run() }
         defer { run.cancel() }
         await #expect(throws: FileTransferError.changed) { try await session.download("a", from: 0, to: Receiver()) }
-        #expect(!phone.received.contains(.cancelDownload(id: 1)), "the phone knows")
+        #expect(!phone.received.contains(.cancelDownload(.init(id: 1))), "the phone knows")
         await #expect(throws: FileTransferError.notSaved("full")) { try await session.download("disk", from: 0, to: Receiver(failure: .notSaved("full"))) }
-        try await eventually("the phone is told to stop") { phone.received.last == .cancelDownload(id: 2) }
+        try await eventually("the phone is told to stop") { phone.received.last == .cancelDownload(.init(id: 2)) }
         #expect(phone.session != nil)
     }
 
@@ -242,13 +243,13 @@ struct DeviceSessionTests {
         try await eventually("a part is here") { receiver.content.withLock { $0.count } == 2 }
         download.cancel()
         await #expect(throws: FileTransferError.cancelled) { try await download.value }
-        try await eventually("told") { phone.received.last == .cancelDownload(id: 1) }
+        try await eventually("told") { phone.received.last == .cancelDownload(.init(id: 1)) }
 
         // What was on its way is ignored, even if it breaks the rules.
-        for message in [PeerMessage.fileData(.init(id: 1, bytes: Data("cdefgh".utf8))), .fileEnd(id: 1), .downloadFailed(.init(id: 1, reason: .changed))] {
+        for message in [PeerMessage.Content.fileData(.init(id: 1, content: Data("cdefgh".utf8))), .fileEnd(.init(id: 1)), .downloadFailed(.init(id: 1, reason: .changed))] {
             try await phone.session?.send(message)
         }
-        phone.answerDownload = { Self.parts($0.id, ["ab"], size: 2) + [.fileEnd(id: $0.id)] }
+        phone.answerDownload = { Self.parts($0.id, ["ab"], size: 2) + [.fileEnd(.init(id: $0.id))] }
         try await session.download("b", from: 0, to: Receiver())
         #expect(receiver.content.withLock { $0.count } == 2)
 
@@ -260,11 +261,12 @@ struct DeviceSessionTests {
     @Test func aFileOutsideTheContractEndsTheSession() async throws {
         let phone = try await FakePhone()
         defer { phone.stop() }
-        let start = PeerMessage.fileStart(.init(id: 1, size: 4, modified: 5)), part = PeerMessage.fileData(.init(id: 1, bytes: Data("abc".utf8)))
+        let start = PeerMessage.Content.fileStart(.init(id: 1, size: 4, modified: 5)), part = PeerMessage.Content.fileData(.init(id: 1, content: Data("abc".utf8)))
         for (index, answers) in [
-            [part], [start, start], [start, part, part], [start, part, .fileEnd(id: 1)], [.fileEnd(id: 1)],
+            [.fileData(.init(id: 1, content: Data()))], [start, .fileData(.init(id: 1, content: Data()))],
+            [part], [start, start], [start, part, part], [start, part, .fileEnd(.init(id: 1))], [.fileEnd(.init(id: 1))],
             [.fileStart(.init(id: 1, size: -1, modified: 5))], [.fileStart(.init(id: 1, size: 4, modified: -1))],
-            [.downloadFile(.init(id: 1, path: "", offset: 0))], [.cancelDownload(id: 1)],
+            [.downloadFile(.init(id: 1, path: "", offset: 0))], [.cancelDownload(.init(id: 1))],
         ].enumerated() {
             phone.answerDownload = { _ in answers }
             let session = try await open(phone)
@@ -292,10 +294,10 @@ struct DeviceSessionTests {
         phone.answerFiles = { [.filesFailed(.init(id: $0.id, reason: .notFound))] }
         phone.answerPhotos = { message in
             if case .listAlbums(let request) = message {
-                return [request.page.cursor == nil ? .albums(.init(id: request.id, page: albums)) : .filesFailed(.init(id: request.id, reason: .noAccess))]
+                return [!request.page.hasCursor ? .albums(.init(id: request.id, page: albums)) : .filesFailed(.init(id: request.id, reason: .noAccess))]
             }
             guard case .listPhotos(let request) = message, request.album == "DCIM" else { return [] }
-            return [request.page.cursor == nil ? .photos(.init(id: request.id, page: photos)) : .filesFailed(.init(id: request.id, reason: .noAccess))]
+            return [!request.page.hasCursor ? .photos(.init(id: request.id, page: photos)) : .filesFailed(.init(id: request.id, reason: .noAccess))]
         }
         let session = try await open(phone)
         let run = Task { try await session.run() }
@@ -360,7 +362,7 @@ struct DeviceSessionTests {
             guard case .loadThumbnail(let request) = message else { return [] }
             return [.thumbnail(.init(id: request.id, jpeg: Data(request.photo.utf8)))]
         }
-        for id in 1...8 { try await phone.session?.send(.thumbnail(.init(id: id, jpeg: id == 2 ? Data() : Data("\(id)".utf8)))) }
+        for id: Int32 in 1...8 { try await phone.session?.send(.thumbnail(.init(id: id, jpeg: id == 2 ? Data() : Data("\(id)".utf8)))) }
         #expect(await tasks[1].value == nil, "the phone has none")
         for index in [2, 7, 18, 19] { #expect(await tasks[index].value == Data("\(index + 1)".utf8)) }
         #expect(asked(phone).suffix(2) == ["19", "20"])
@@ -379,9 +381,9 @@ struct DeviceSessionTests {
         let contact = PhoneContact(name: "Maya", number: "123")
         phone.answerTexts = { message in
             switch message {
-            case .listConversations(let request): [.conversations(.init(id: request.id, page: .init(items: [conversation], next: request.query, total: 5)))]
+            case .listConversations(let request): [.conversations(.init(id: request.id, page: .init(items: [conversation], next: request.hasQuery ? request.query : nil, total: 5)))]
             case .listTexts(let request): [.texts(.init(id: request.id, page: .init(items: [Self.text], next: request.conversation, total: 1)))]
-            case .listContacts(let request): [.contacts(.init(id: request.id, page: .init(items: [contact], next: request.query, total: 1)))]
+            case .listContacts(let request): [.contacts(.init(id: request.id, page: .init(items: [contact], next: request.hasQuery ? request.query : nil, total: 1)))]
             default: []
             }
         }
@@ -469,7 +471,7 @@ struct DeviceSessionTests {
             if round.isMultiple(of: 2) { try await Task.sleep(for: .milliseconds(5)) } // Otherwise before it runs.
             session.unlink()
             await run.value
-            try await eventually("round \(round)") { phone.received.count { $0 == .notLinked } == round }
+            try await eventually("round \(round)") { phone.received.count { $0 == .notLinked(.init()) } == round }
         }
     }
 }

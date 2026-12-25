@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OrbynxProtocol
 import Synchronization
 import Testing
 @testable import orbynx_mac

@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// One photo that fills the page. It shows the thumbnail at once, and the whole

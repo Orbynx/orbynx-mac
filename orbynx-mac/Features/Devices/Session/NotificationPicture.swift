@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import OrbynxProtocol
 import UniformTypeIdentifiers
 
 /// An app's icon or the picture of a sender, ready to draw.

@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The picture of the sender with the app's icon on its corner, or only the

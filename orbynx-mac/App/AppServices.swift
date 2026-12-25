@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// Everything that goes on without a window: the sessions with the phones,
 /// downloads and banners. It runs from launch until the app quits.

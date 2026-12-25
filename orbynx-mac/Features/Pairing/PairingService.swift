@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbynxProtocol
 
 /// Runs the pairing flow on the Mac. The UI and the network layer talk to
 /// this type. They do not call `PairingSessionManager` directly.
@@ -198,7 +199,7 @@ final class PairingService {
     }
 
     /// What to tell the phone about a session that did not succeed.
-    func rejectReason(for sessionId: UUID) -> PeerMessage.RejectReason {
+    func rejectReason(for sessionId: UUID) -> PairReject.Reason {
         // Replaced by a newer code, or the screen closed: this code is over too.
         guard let session = currentSession, session.sessionId == sessionId, session.state != .expired else { return .expired }
         return session.failure == .rejectedByUser ? .declined : .refused

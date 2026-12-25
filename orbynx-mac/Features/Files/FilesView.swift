@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The Files page of one linked device: browse its folders, select files and

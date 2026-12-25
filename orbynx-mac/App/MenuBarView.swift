@@ -1,4 +1,5 @@
 import AppKit
+import OrbynxProtocol
 import SwiftUI
 
 /// The menu behind the icon in the menu bar. It shows that Orbynx goes on

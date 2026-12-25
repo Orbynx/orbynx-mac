@@ -1,4 +1,5 @@
 import AppKit
+import OrbynxProtocol
 import SwiftUI
 
 /// One file or folder. Clicking opens a folder and selects a file. The mark in

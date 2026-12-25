@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OrbynxProtocol
 
 /// The pictures of one phone's photos, for all its albums. They stay in memory
 /// only, and empty themselves when macOS needs it.
