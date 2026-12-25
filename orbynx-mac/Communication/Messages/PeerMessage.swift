@@ -81,6 +81,22 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     case listAlbums(AlbumListRequest)                            // 0x2D
     case albums(AlbumList)                                       // 0x2E phone → Mac
 
+    /// Mac → phone: one page of the conversations, of one conversation, or of
+    /// the contacts. The phone answers each with the message after it, or with
+    /// `filesFailed`. Only after `textsChanged`: an older phone doesn't know
+    /// them, and would close the session.
+    case listConversations(ConversationListRequest)              // 0x2F
+    case conversations(ConversationList)                         // 0x30 phone → Mac
+    case listTexts(TextListRequest)                              // 0x31
+    case texts(TextList)                                         // 0x32 phone → Mac
+    case listContacts(ContactListRequest)                        // 0x33
+    case contacts(ContactList)                                   // 0x34 phone → Mac
+    /// Mac → phone: send an SMS. The phone answers each with `textResult`.
+    case sendText(SendTextRequest)                               // 0x35
+    case textResult(SendTextResult)                              // 0x36 phone → Mac
+    /// phone → Mac, if subscribed: at once, and after every change.
+    case textsChanged(TextsChange)                               // 0x37
+
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
     private struct SubscribeBody: Codable { let topics: [String] }
@@ -129,6 +145,15 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .thumbnail(let thumbnail): Self.bytes(0x2C, thumbnail.id, thumbnail.jpeg)
         case .listAlbums(let request): try [0x2D] + json.encode(request)
         case .albums(let list): try [0x2E] + json.encode(list)
+        case .listConversations(let request): try [0x2F] + json.encode(request)
+        case .conversations(let list): try [0x30] + json.encode(list)
+        case .listTexts(let request): try [0x31] + json.encode(request)
+        case .texts(let list): try [0x32] + json.encode(list)
+        case .listContacts(let request): try [0x33] + json.encode(request)
+        case .contacts(let list): try [0x34] + json.encode(list)
+        case .sendText(let request): try [0x35] + json.encode(request)
+        case .textResult(let result): try [0x36] + json.encode(result)
+        case .textsChanged(let change): try [0x37] + json.encode(change)
         }
     }
 
@@ -192,6 +217,15 @@ nonisolated enum PeerMessage: Equatable, Sendable {
                 self = .thumbnail(.init(id: Self.id(in: body), jpeg: body.dropFirst(4)))
             case 0x2D: self = .listAlbums(try json.decode(AlbumListRequest.self, from: body))
             case 0x2E: self = .albums(try json.decode(AlbumList.self, from: body))
+            case 0x2F: self = .listConversations(try json.decode(ConversationListRequest.self, from: body))
+            case 0x30: self = .conversations(try json.decode(ConversationList.self, from: body))
+            case 0x31: self = .listTexts(try json.decode(TextListRequest.self, from: body))
+            case 0x32: self = .texts(try json.decode(TextList.self, from: body))
+            case 0x33: self = .listContacts(try json.decode(ContactListRequest.self, from: body))
+            case 0x34: self = .contacts(try json.decode(ContactList.self, from: body))
+            case 0x35: self = .sendText(try json.decode(SendTextRequest.self, from: body))
+            case 0x36: self = .textResult(try json.decode(SendTextResult.self, from: body))
+            case 0x37: self = .textsChanged(try json.decode(TextsChange.self, from: body))
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {

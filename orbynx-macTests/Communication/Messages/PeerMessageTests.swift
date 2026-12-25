@@ -114,6 +114,32 @@ struct PeerMessageTests {
             .init(id: "DCIM/Trips", name: "Trips", kind: .folder, count: 0),
         ], next: "DCIM/Trips", total: 9))), 0x2E,
          #"{"id":13,"page":{"items":[{"id":"/recents","name":"Recents","kind":"recents","count":1204,"cover":{"id":"7","path":"Pictures/a.webp","taken":1798000000,"size":9}},{"id":"/camera","name":"Camera","kind":"camera","count":1,"cover":{"id":"7","path":"Pictures/a.webp","taken":1798000000,"size":9}},{"id":"/favorites","name":"Favorites","kind":"favorites","count":0},{"id":"/screenshots","name":"Screenshots","kind":"screenshots","count":0},{"id":"DCIM/Trips","name":"Trips","kind":"folder","count":0}],"next":"DCIM/Trips","total":9}}"#),
+        (.textsChanged(.init(access: true)), 0x37, #"{"access":true}"#),
+        (.listConversations(.init(id: 14, page: .init(limit: 100))), 0x2F, #"{"id":14,"page":{"limit":100}}"#),
+        (.listConversations(.init(id: 15, page: .init(limit: 100, cursor: "1798100000000:3"), query: "maya")), 0x2F,
+         #"{"id":15,"page":{"limit":100,"cursor":"1798100000000:3"},"query":"maya"}"#),
+        (.conversations(.init(id: 15, page: .init(items: [
+            .init(
+                id: "3", recipients: [.init(number: "+15550100", name: "Maya")],
+                text: .init(id: "42", text: "See you at 7? 👩‍💻", time: 1_798_100_000, mine: false), unread: 2, canReply: true
+            ),
+            .init(id: "9", recipients: [.init(number: "AD-MYBANK")], text: .init(id: "7", text: "Hi", time: 1_798_000_000, mine: true, state: .failed), unread: 0, canReply: false),
+        ], next: "1798000000000:9", total: 12))), 0x30,
+         #"{"id":15,"page":{"items":[{"id":"3","recipients":[{"number":"+15550100","name":"Maya"}],"text":{"id":"42","text":"See you at 7? 👩‍💻","time":1798100000,"mine":false},"unread":2,"canReply":true},{"id":"9","recipients":[{"number":"AD-MYBANK"}],"text":{"id":"7","text":"Hi","time":1798000000,"mine":true,"state":"failed"},"unread":0,"canReply":false}],"next":"1798000000000:9","total":12}}"#),
+        (.listTexts(.init(id: 16, conversation: "3", page: .init(limit: 100))), 0x31, #"{"id":16,"conversation":"3","page":{"limit":100}}"#),
+        (.texts(.init(id: 16, page: .init(items: [.init(id: "43", text: "Yes", time: 1_798_100_001, mine: true, state: .sending)], total: 1))), 0x32,
+         #"{"id":16,"page":{"items":[{"id":"43","text":"Yes","time":1798100001,"mine":true,"state":"sending"}],"total":1}}"#),
+        (.listContacts(.init(id: 17, page: .init(limit: 50), query: "ma")), 0x33, #"{"id":17,"page":{"limit":50},"query":"ma"}"#),
+        (.contacts(.init(id: 17, page: .init(items: [
+            .init(name: "Maya", number: "+1 555-0100", type: "Mobile"), .init(name: "Max", number: "5550101"),
+        ], total: 2))), 0x34,
+         #"{"id":17,"page":{"items":[{"name":"Maya","number":"+1 555-0100","type":"Mobile"},{"name":"Max","number":"5550101"}],"total":2}}"#),
+        (.sendText(.init(request: 5, to: "+15550100", text: "On my way")), 0x35, #"{"request":5,"to":"+15550100","text":"On my way"}"#),
+        (.textResult(.init(request: 5, conversation: "3")), 0x36, #"{"request":5,"conversation":"3"}"#),
+        (.textResult(.init(request: 5, failure: .noAccess)), 0x36, #"{"request":5,"failure":"noAccess"}"#),
+        (.textResult(.init(request: 5, failure: .noService)), 0x36, #"{"request":5,"failure":"noService"}"#),
+        (.textResult(.init(request: 5, failure: .failed)), 0x36, #"{"request":5,"failure":"failed"}"#),
+        (.textResult(.init(request: 5, failure: .unconfirmed)), 0x36, #"{"request":5,"failure":"unconfirmed"}"#),
     ]
 
     private func bytes(_ type: UInt8, _ body: String) -> Data { [type] + Data(body.utf8) }
@@ -170,13 +196,19 @@ struct PeerMessageTests {
         #expect(posted.actions.map(\.kind) == [.reply, .unknown])
     }
 
+    @Test func readsAnUnknownTextStateAndFailure() throws {
+        #expect(try PeerMessage(decoding: bytes(0x36, #"{"request":1,"failure":"new"}"#)) == .textResult(.init(request: 1, failure: .failed)))
+        let texts = try PeerMessage(decoding: bytes(0x32, #"{"id":1,"page":{"items":[{"id":"1","text":"a","time":1,"mine":true,"state":"new"}],"total":1}}"#))
+        #expect(texts == .texts(.init(id: 1, page: .init(items: [.init(id: "1", text: "a", time: 1, mine: true)], total: 1))))
+    }
+
     /// A newer phone may know more states and sources.
     @Test func readsAnUnknownBatteryStateAndSource() throws {
         #expect(try PeerMessage(decoding: bytes(0x15, #"{"level":5,"state":"new","source":"new"}"#)) == .battery(.init(level: 5, state: .unknown)))
     }
 
     @Test(arguments: [
-        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x2F, ""), (0xFF, ""), // unknown types
+        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x38, ""), (0xFF, ""), // unknown types
         (0x01, ""), (0x01, "{}"), (0x01, "not json"),
         (0x01, #"{"sid":"not-a-uuid","device":\#(phoneJSON)}"#),
         (0x01, #"{"sid":"6F1E2D3C-4B5A-4978-8A6B-5C4D3E2F1A0B","device":\#(phoneJSON)}"#), // uppercase
@@ -225,6 +257,10 @@ struct PeerMessageTests {
         (0x2B, #"{"id":1}"#),
         (0x2C, ""), (0x2C, "\0\0\u{1}"), // no whole id
         (0x2D, #"{"id":1}"#), (0x2E, #"{"id":1,"page":{"items":[{"id":"a","name":"a","count":1}],"total":1}}"#), // an album without its kind
+        (0x2F, #"{"id":1}"#), (0x30, #"{"id":1,"page":{"items":[{"id":"1","recipients":[],"unread":0,"canReply":true}],"total":1}}"#),
+        (0x31, #"{"id":1,"page":{"limit":1}}"#), (0x32, #"{"id":1,"page":{"items":[{"id":"1","text":"a","time":1}],"total":1}}"#),
+        (0x33, ""), (0x34, #"{"id":1,"page":{"items":[{"name":"a"}],"total":1}}"#),
+        (0x35, #"{"request":1,"text":"a"}"#), (0x36, "{}"), (0x37, "{}"),
     ] as [(UInt8, String)])
     func refusesMalformedMessages(type: UInt8, body: String) {
         #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: bytes(type, body)) }

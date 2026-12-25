@@ -18,8 +18,8 @@ nonisolated struct FileList: Codable, Equatable, Sendable {
     var isValid: Bool { page.isValid && page.items.allSatisfy(\.isValid) }
 }
 
-/// The other answer to a `FileListRequest`, to a `PhotoListRequest` and to an
-/// `AlbumListRequest`.
+/// The other answer to every request for a page of something, such as a
+/// `FileListRequest`.
 nonisolated struct FileListFailure: Codable, Equatable, Sendable {
     nonisolated enum Reason: String, Codable, Sendable {
         /// The phone's user has not allowed Orbynx to read the files.
