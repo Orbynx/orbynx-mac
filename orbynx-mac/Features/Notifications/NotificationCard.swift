@@ -146,7 +146,7 @@ struct NotificationCard: View, Equatable {
 
     @ViewBuilder private var content: some View {
         if !notification.messages.isEmpty || outgoing != nil {
-            Conversation(
+            ChatBubbles(
                 messages: showsAll || isReplying ? notification.messages : notification.messages.suffix(2), title: notification.title, outgoing: outgoing,
                 reduceMotion: reduceMotion
             )
@@ -276,7 +276,7 @@ struct NotificationCard: View, Equatable {
 // MARK: - Parts
 
 /// The last messages of a chat.
-private struct Conversation: View {
+private struct ChatBubbles: View {
     let messages: ArraySlice<PhoneNotification.Message>
     let title: String
     let outgoing: String?

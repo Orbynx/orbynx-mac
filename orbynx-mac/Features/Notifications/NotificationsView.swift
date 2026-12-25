@@ -97,6 +97,7 @@ struct NotificationsView: View {
             }
             Spacer(minLength: 12)
             SearchField(text: $search)
+                .frame(width: 180)
                 .focused($focus, equals: .search)
                 .onKeyPress(.escape) {
                     search = ""
@@ -307,25 +308,6 @@ private struct Rise: ViewModifier {
 
     func body(content: Content) -> some View {
         content.entrance(index == nil || isVisible, delay: Double(min(index ?? 0, 8)) * 0.04)
-    }
-}
-
-private struct SearchField: View {
-    @Binding var text: String
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.secondaryInk)
-            TextField("Search", text: $text)
-                .textFieldStyle(.plain)
-                .font(Theme.body)
-                .foregroundStyle(Theme.ink)
-        }
-        .padding(.horizontal, 12)
-        .frame(width: 180, height: 34)
-        .background(Capsule().fill(Theme.surface).strokeBorder(Theme.hairline))
     }
 }
 
