@@ -248,6 +248,7 @@ Info.plist             only NSBonjourServices; Xcode generates the rest from the
 orbynx-macTests/       mirrors the source folders
 scripts/test.sh        test runner (see below)
 scripts/run.sh         builds and launches the Debug app, then follows its log (`--help`)
+../orbynx-shared       what both apps share: Noise, and the messages as Protocol Buffers. Run `cargo apple` and `cargo proto` there before building
 scripts/install.sh     installs and opens both apps, or only one: the phone first, by cable or over wireless debugging, then this Mac (`--help`)
 ```
 
@@ -316,7 +317,7 @@ frame = length (2 bytes, unsigned big-endian) || payload (length bytes)
 
 Contract Android must match (secure channel):
 
-- Protocol: `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-noise` on both platforms. The phone is the initiator and knows the Mac's long-term key in advance. Each Noise message is one TCP frame.
+- Protocol: `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-shared` on both platforms. The phone is the initiator and knows the Mac's long-term key in advance. Each Noise message is one TCP frame.
 - After the three handshake messages, each frame is one encrypted `PeerMessage`: type (1 byte) || JSON body. Only `fileData` and `thumbnail` have bytes instead of JSON.
 
 | Type | Message | Direction | Body |
@@ -821,7 +822,7 @@ Record confirmed technical decisions here (date, decision, rationale).
 - _Since 2026-12-22 the Noise handshake proves this key, and no message carries it._ **2026-12-21: The pairing request carries Android's long-term identity key, and that key is pinned.** `remotePublicKey` in a pairing request is Android's 32-byte X25519 identity key. It is the input to the pairing key agreement and the key stored on approval. *Rationale:* pinning the key the device actually used in the handshake ties the stored trust to the pairing. X25519 is also the Noise static key type, so the same key can authenticate later Noise sessions. Android must send its identity key here, not a per-session key.
 - **2026-12-21: Trusted devices are stored with SwiftData, local only.** One `TrustedDevice` model behind `TrustedDeviceStore`; no CloudKit. *Rationale:* SwiftData is Apple's built-in persistence for SwiftUI apps and needs no dependency. The store only holds public data (no private keys), so an app-container file is acceptable under §11. Trust must not leave the device or depend on a cloud service (§7). This is a macOS storage choice and is not part of the cross-platform contract; Android picks its own storage.
 - **2026-12-21: The device-to-device transport is TCP over Apple's Network framework, with 2-byte big-endian length-prefixed frames.** The Mac listens with `NWListener` and talks over `NWConnection`. Android connects with a plain TCP socket. Frame format in "Communication" above. *Rationale:* TCP over the local network needs no cloud service (§7), and Android's standard socket API reads and writes it directly. Network framework is Apple's supported networking API, and needs no dependency. A 2-byte length is the framing the Noise specification suggests for stream transports and matches Noise's 65535-byte message limit, so Noise messages can travel in these frames unchanged. Framing is part of the cross-platform contract: changes ship on macOS and Android together.
-- **2026-12-22: Secure sessions use `Noise_XK_25519_ChaChaPoly_BLAKE2s` from `orbynx-noise`.** `orbynx-noise` is our Rust library on `snow`, exported to Swift and Kotlin with UniFFI. The app links its local Swift package, `../orbynx-noise/packages/apple`. *Rationale:* both apps run the same handshake code. In XK the phone knows the Mac's key before it connects, so it cannot be tricked into pairing with another computer.
+- **2026-12-22: Secure sessions use `Noise_XK_25519_ChaChaPoly_BLAKE2s` from `orbynx-noise`.** `orbynx-noise` is our Rust library on `snow`, exported to Swift and Kotlin with UniFFI. The app links its local Swift package, `../orbynx-shared/packages/apple` (`orbynx-noise` until 2026-12-25). *Rationale:* both apps run the same handshake code. In XK the phone knows the Mac's key before it connects, so it cannot be tricked into pairing with another computer.
 - **2026-12-22: Messages inside the secure channel are 1 type byte followed by JSON.** *Rationale:* fields can be added without breaking older versions, and both platforms have a maintained JSON library.
 - **2026-12-22: The QR code carries the Mac's long-term key, as payload version 2.** *Rationale:* Noise XK needs the Mac's key before connecting, and it proves which Mac the phone reached. Android reads version 2 since 2026-12-23.
 - **2026-12-22: A session is valid only while `expiry_time - current_time > 0`, with no tolerance.** `exp` is Unix time (UTC), so time zones don't matter. The Mac's clock decides, and is checked again just before storing.
@@ -842,4 +843,6 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-24: Orbynx stays connected without its window**, with an icon in the menu bar. ⌘Q ends it. Decided by the user. *Rationale:* notifications that need an open window are of little use. It also keeps downloads going.
 - **2026-12-24: Six dark palettes next to the four light ones**, on both apps. Asked for by the user. The user picks one, and it sets the appearance of the window; the dark mode of macOS changes nothing.
 - **2026-12-24: Notifications travel in the open Noise session, and are never saved.** The seven decisions of the user, such as which ones are left out and Undo for Clear All, are in `docs/notifications-plan.md` §3. *Rationale:* they are private, and the session already encrypts and proves both devices.
+- **2026-12-25: The messages will move to Protocol Buffers**, defined once in `../orbynx-shared/proto`. Asked for by the user. Only the setup exists (`OrbynxProtocol`, used by `ProtocolTests`): the apps still send JSON. The steps are in `docs/protobuf-plan.md`.
+- **2026-12-25: `orbynx-noise` was renamed to `orbynx-shared`**, so that it can hold the messages too. Suggested by the user. The Rust library inside keeps its name, and so do the labels in its `verification.rs`: they are part of the protocol.
 - **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.

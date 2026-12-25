@@ -169,7 +169,9 @@ They travel as JSON in the `<device>` object of §4.4.
 - Android Gradle Plugin 9.5.3, Gradle 9.6.0. Versions live in `gradle/libs.versions.toml`.
 - AGP 9 compiles Kotlin itself, so do not add the `org.jetbrains.kotlin.android` plugin.
 - Compose, coroutines, Room (with KSP), CameraX, ML Kit barcode scanning and `kotlinx-serialization-json`.
-- Noise comes from the module `:orbynx-noise` in `../orbynx-noise/packages/android` (run `cargo android` there first). Its native library loads only on a device, so JVM tests use a fake `MessageChannel`.
+- `../orbynx-shared` (`orbynx-noise` until 2026-12-25) has what both apps share. Run `cargo android` and `cargo proto` there first.
+- Noise comes from the module `:orbynx-noise` in `../orbynx-shared/packages/android`. Its native library loads only on a device, so JVM tests use a fake `MessageChannel`.
+- The module `:orbynx-protocol` has message types generated with Protocol Buffers. Only `ProtocolTest` uses it so far: `../orbynx-mac/docs/protobuf-plan.md`.
 - The Kotlin version is set in the root `build.gradle.kts` and must match the Compose compiler plugin.
 - Compose BOM 2026.11 and later needs the Android 37.1 platform. The project uses 37.0, so it stays on 2026.09.00 until `compileSdk` is raised.
 
@@ -414,7 +416,7 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 
 All were approved by the user on 2026-12-22. The reasons are in the Decisions Log of `../orbynx-mac/AGENTS.md`. Ask before changing any of them: they affect both apps.
 
-- **Noise configuration:** `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-noise` on both platforms.
+- **Noise configuration:** `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-shared` on both platforms.
 - **The Mac's long-term key is in the QR code**, as payload version 2.
 - **Message format:** 1 type byte followed by JSON. On Android, `kotlinx-serialization-json`.
 - **Session time:** valid only while `exp - now > 0`, with no tolerance. The Mac checks again just before it stores the phone.

@@ -13,7 +13,7 @@
   "packages": [
     {
       "kind": "local",
-      "path": "../orbynx-noise/packages/apple",
+      "path": "../orbynx-shared/packages/apple",
     },
   ],
   "files": [
@@ -43,6 +43,11 @@
         {
           "package": "apple",
           "product-name": "OrbynxNoise",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+        {
+          "package": "apple",
+          "product-name": "OrbynxProtocol",
           "build-phase": { "build-phase": "frameworks" },
         },
       ],
