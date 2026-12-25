@@ -59,12 +59,14 @@ Mac                                              Phone
   | <---- notificationPosted or Removed ---------- |  what the app made of it
 ```
 
-| Type | Message | Direction | Body |
+Since 2026-12-25, `../orbynx-shared/proto/orbynx/v1/notifications.proto` defines these messages. The fields below are those of that file, with Swift's names.
+
+| Field | Message | Direction | Content |
 |---|---|---|---|
 | `20` | `notificationSync` | phone → Mac | `{"access", "ids"}` |
 | `21` | `notificationPosted` | phone → Mac | `<notification>` |
 | `22` | `notificationsRemoved` | phone → Mac | `{"ids"}` |
-| `23` | `clearNotifications` | Mac → phone | `{"request", "ids"}` |
+| `23` | `dismissNotifications` | Mac → phone | `{"request", "ids"}` |
 | `24` | `pressNotification` | Mac → phone | `{"request", "id", "revision", "action", "text"}` |
 | `25` | `snoozeNotification` | Mac → phone | `{"request", "id", "minutes"}` |
 | `26` | `notificationResult` | phone → Mac | `{"request", "failure"}` |
@@ -73,7 +75,7 @@ Mac                                              Phone
 
 `20` to `28` belong to a session, like `10` to `1F`, and are refused while pairing.
 
-**`<notification>`**
+**`<notification>`** (a `PhoneNotification`, written as JSON to be easy to read)
 
 ```json
 {
@@ -89,10 +91,10 @@ Mac                                              Phone
 
 - `id` is the first 32 characters of the hex SHA-256 of Android's notification key. The key itself can contain private text, such as a phone number, and has no fixed length. The id stays the same after the phone app restarts.
 - `actions[].id` is the action's position in Android's notification.
-- `revision` is a hash of everything else in the message except `alerts`, so that a change of Do Not Disturb is not a change of the notification. So the Mac knows after a reconnect what is really new, without comparing clocks.
+- `revision` is a hash of all other fields except `alerts`, so that a change of Do Not Disturb is not a change of the notification. So the Mac knows after a reconnect what is really new, without comparing clocks.
 - `alerts` is false for silent notifications, for Do Not Disturb, and for updates that the app wants to be quiet.
 - **Limits:** at most 200 ids, the newest. Title 200 characters, text 4,000, reply 4,000, 10 messages of 1,000 characters, 5 buttons, 5 choices. The phone shortens until the message has at most 60,000 bytes. The Mac refuses anything larger.
-- **Images** are app icons and the pictures of senders: PNG, at most 128 × 128 and 40,000 bytes, sent as Base64. Their id is a hash of the content, so the Mac asks for each only once. `png` is missing if the image is gone.
+- **Images** are app icons and the pictures of senders: PNG, at most 128 × 128 and 40,000 bytes. Their id is a hash of the content, so the Mac asks for each only once. `png` is missing if the image is gone.
 
 **Rules**
 

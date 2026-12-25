@@ -1,6 +1,6 @@
 # Plan: Protocol Buffers for the messages
 
-For `orbynx-mac` and `orbynx-android`. Written 2026-12-25. The user approved the decisions in section 3 on the same day. Steps 1 to 4 are done: section 6 has the results. Steps 2 to 4 are on the branch `protobuf` of each repository, and no real device has run them yet.
+For `orbynx-mac` and `orbynx-android`. Written 2026-12-25. The user approved the decisions in section 3 on the same day. All steps are done, except that you have not reported yet how the features work on the real phone (step 5): section 6 has the results. Steps 2 to 6 are on the branch `protobuf` of each repository.
 
 ## 1. Result
 
@@ -174,6 +174,13 @@ Each step ends with its tests. Steps 3 and 4 are on a branch in each repository 
 - `revision` is a hash over the fields. A test compares it with a value that was calculated without the app.
 - Protobuf is smaller, so 200 of the longest file names fit in one page now, unless their types are long too.
 - The device tests only compile. The release build works, and the names of the fields that the runtime looks up are in it. Neither ran on a phone.
+
+**Step 5, 2026-12-26:** both apps were installed with `scripts/install.sh`, the phone (CPH2603, Android 15) first. They were still linked, connected by themselves, and one connection stayed open for more than a minute. The phone app did not crash. Open: linking a phone again, battery, screen time, files with a download, photos, notifications with a reply, and texts.
+
+**Step 6, 2026-12-26:**
+
+- The table in `AGENTS.md` stays, with the number, direction and type of each message instead of its JSON body. The `.proto` files have the fields.
+- The setup is in the `README.md` of `orbynx-shared`, and both `AGENTS.md` point to it. New clones of `orbynx-shared` and `orbynx-android` built with these steps, and the generated messages were the same. For the Mac, only the Swift package was built that way, not the app, and the tools were installed already.
 
 ## Appendix: the draft of the contract
 
