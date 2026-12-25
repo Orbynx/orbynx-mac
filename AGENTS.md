@@ -248,7 +248,7 @@ Info.plist             only NSBonjourServices; Xcode generates the rest from the
 orbynx-macTests/       mirrors the source folders
 scripts/test.sh        test runner (see below)
 scripts/run.sh         builds and launches the Debug app, then follows its log (`--help`)
-scripts/install.sh     installs and opens both apps: the phone over wireless debugging first, then this Mac (`--help`)
+scripts/install.sh     installs and opens both apps, or only one: the phone first, by cable or over wireless debugging, then this Mac (`--help`)
 ```
 
 - Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing, Dashboard, Files, Photos and Notifications may use Devices, but Devices uses none of them. Photos may use Files too, for downloads.
