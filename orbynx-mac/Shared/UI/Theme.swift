@@ -161,3 +161,11 @@ struct SecondaryButtonStyle: ButtonStyle {
         }
     }
 }
+
+/// For buttons that show by themselves that they are disabled. `.plain` would
+/// fade them on top of that, until their symbol can't be seen.
+struct UndimmedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.94 : 1)
+    }
+}

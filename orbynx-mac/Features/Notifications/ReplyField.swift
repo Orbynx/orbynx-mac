@@ -46,7 +46,7 @@ struct ReplyField: View {
                     .disabled(phase != .writing)
                     .padding(.vertical, 9)
                 Button { onSend(text) } label: { sendIcon }
-                    .buttonStyle(.plain)
+                    .buttonStyle(UndimmedButtonStyle())
                     .disabled(!canSend)
                     .padding(.bottom, 4)
                     .help("Send")
@@ -69,8 +69,11 @@ struct ReplyField: View {
 
     /// The plane turns into a ring, then into a checkmark.
     private var sendIcon: some View {
-        ZStack {
-            Circle().fill(Theme.accent).opacity(phase == .writing && !canSend ? 0.35 : 1)
+        // Not only faded: the arrow would vanish in its circle.
+        let isIdle = phase == .writing && !canSend
+        return ZStack {
+            Circle().fill(Theme.surface).strokeBorder(Theme.hairline)
+            Circle().fill(Theme.accent).opacity(isIdle ? 0 : 1)
             switch phase {
             case .writing: Image(systemName: "arrow.up").transition(.scale(scale: 0.4).combined(with: .opacity))
             case .sending: SendingRing().transition(.scale(scale: 0.4).combined(with: .opacity))
@@ -78,7 +81,7 @@ struct ReplyField: View {
             }
         }
         .font(.system(size: 12, weight: .bold))
-        .foregroundStyle(Theme.onAccent)
+        .foregroundStyle(isIdle ? Theme.secondaryInk : Theme.onAccent)
         .frame(width: 27, height: 27)
         .contentShape(Circle())
         .animation(.spring(response: 0.32, dampingFraction: 0.7), value: phase)
