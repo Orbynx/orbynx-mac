@@ -130,9 +130,22 @@ final class DeviceConnections {
     }
 
     /// Downloads a file from a connected device. See `DeviceSession.download`.
-    func download(_ path: String, on id: String, from offset: Int64, to receiver: any FileReceiver) async throws(FileTransferError) {
+    func download(
+        _ path: String, on id: String, from offset: Int64, isUrgent: Bool = false, to receiver: any FileReceiver
+    ) async throws(FileTransferError) {
         guard let session = sessions[id] else { throw .offline }
-        try await session.download(path, from: offset, to: receiver)
+        try await session.download(path, from: offset, isUrgent: isUrgent, to: receiver)
+    }
+
+    /// One page of the photos on a connected device, the newest first. Never saved.
+    func photos(on id: String, page: PageRequest) async throws(FileListError) -> Page<Photo> {
+        guard let session = sessions[id] else { throw .offline }
+        return try await session.photos(page: page)
+    }
+
+    /// A small picture of a photo. See `DeviceSession.thumbnail`.
+    func thumbnail(of photoId: String, on id: String) async -> Data? {
+        await sessions[id]?.thumbnail(of: photoId)
     }
 
     /// The open session of each connected device, by device id.

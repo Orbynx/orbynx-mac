@@ -275,6 +275,82 @@ struct DeviceSessionTests {
         }
     }
 
+    // MARK: - Photos
+
+    private static func photo(_ id: Int, path: String = "DCIM/a.jpg") -> Photo { .init(id: "\(id)", path: path, taken: 1, size: 5) }
+
+    /// The thumbnails that the phone was asked for.
+    private func asked(_ phone: FakePhone) -> [String] {
+        phone.received.compactMap { if case .loadThumbnail(let request) = $0 { request.photo } else { nil } }
+    }
+
+    @Test func photosAndFoldersShareTheMessageForAFailure() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let photos = Page(items: [Self.photo(1)], total: 1)
+        phone.answerFiles = { [.filesFailed(.init(id: $0.id, reason: .notFound))] }
+        phone.answerPhotos = { message in
+            guard case .listPhotos(let request) = message else { return [] }
+            return [request.page.cursor == nil ? .photos(.init(id: request.id, page: photos)) : .filesFailed(.init(id: request.id, reason: .noAccess))]
+        }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        defer { run.cancel() }
+        async let first = session.photos(page: .init())
+        await #expect(throws: FileListError.notFound) { try await session.files(in: "", page: .init()) }
+        #expect(try await first == photos)
+        await #expect(throws: FileListError.noAccess) { try await session.photos(page: .init(cursor: "x")) }
+        phone.answerPhotos = { _ in [] }
+        await #expect(throws: FileListError.timedOut) { try await session.photos(page: .init(), timeout: .milliseconds(20)) }
+        let waiting = Task { try await session.photos(page: .init()) }
+        try await eventually("asked") { phone.received.count { if case .listPhotos = $0 { true } else { false } } == 4 }
+        phone.session?.close()
+        await #expect(throws: FileListError.disconnected) { try await waiting.value }
+    }
+
+    @Test func aPhotoOutsideTheContractEndsTheSession() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        for path in ["", "/a.jpg", "../a.jpg", "DCIM//a.jpg", "DCIM/"] {
+            phone.answerPhotos = { _ in [.photos(.init(id: 1, page: .init(items: [Self.photo(1, path: path)], total: 1)))] }
+            let session = try await open(phone)
+            let run = Task { try await session.run() }
+            await #expect(throws: FileListError.disconnected) { try await session.photos(page: .init()) }
+            await #expect(throws: SecureChannelError.unexpectedMessage) { try await run.value }
+        }
+    }
+
+    /// Scrolling fast asks for hundreds, and most are gone from the screen before their turn.
+    @Test func onlyThumbnailsThatAreStillWantedAreAskedFor() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        defer { run.cancel() }
+        var tasks: [Task<Data?, Never>] = []
+        for id in 1...20 {
+            tasks.append(Task { await session.thumbnail(of: "\(id)") })
+            await Task.yield()
+        }
+        try await eventually("the first ones") { asked(phone).count == 8 }
+        for task in tasks[8..<18] { task.cancel() } // Waiting.
+        tasks[0].cancel() // Asked for already, so it still counts.
+        for task in tasks[8..<18] { #expect(await task.value == nil) }
+        #expect(await tasks[0].value == nil)
+        #expect(asked(phone).count == 8)
+
+        phone.answerPhotos = { message in
+            guard case .loadThumbnail(let request) = message else { return [] }
+            return [.thumbnail(.init(id: request.id, jpeg: Data(request.photo.utf8)))]
+        }
+        for id in 1...8 { try await phone.session?.send(.thumbnail(.init(id: id, jpeg: id == 2 ? Data() : Data("\(id)".utf8)))) }
+        #expect(await tasks[1].value == nil, "the phone has none")
+        for index in [2, 7, 18, 19] { #expect(await tasks[index].value == Data("\(index + 1)".utf8)) }
+        #expect(asked(phone).suffix(2) == ["19", "20"])
+        try await phone.session?.send(.thumbnail(.init(id: 99, jpeg: Data())))
+        #expect(await session.thumbnail(of: "21") == Data("21".utf8), "an answer that nobody waits for is ignored")
+    }
+
     /// Many times: hanging up too early loses the message only sometimes.
     @Test func unlinkingAlwaysReachesThePhone() async throws {
         let phone = try await FakePhone()

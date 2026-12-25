@@ -29,7 +29,20 @@ final class DeviceSession {
 
     /// Who waits for the answer to each request for a folder, by its id.
     private var fileRequests: [Int: CheckedContinuation<Result<Page<FileEntry>, FileListError>, Never>] = [:]
+    /// The same for the photos. Both count with `lastFileRequest`, because they
+    /// share the message for a failure.
+    private var photoRequests: [Int: CheckedContinuation<Result<Page<Photo>, FileListError>, Never>] = [:]
     private var lastFileRequest = 0
+
+    /// Who waits for each thumbnail, by the number of its request.
+    private var thumbnailRequests: [Int: CheckedContinuation<Data?, Never>] = [:]
+    private var lastThumbnailRequest = 0
+    /// Those that the phone has not answered, also if nobody waits any more:
+    /// the phone counts them too.
+    private var openThumbnails: Set<Int> = []
+    /// Those that would be too many at once. They leave when nobody waits any
+    /// more, so the user gets what is on the screen now.
+    private var waitingThumbnails: [ThumbnailRequest] = []
 
     /// A picture of a notification. Without `data`, the phone has it no more.
     struct Picture {
@@ -100,6 +113,8 @@ final class DeviceSession {
             isOver = true
             transfers.end()
             for id in fileRequests.keys { answerFileRequest(id, with: .failure(.disconnected)) }
+            for id in photoRequests.keys { answerPhotoRequest(id, with: .failure(.disconnected)) }
+            for id in thumbnailRequests.keys { answerThumbnail(id, with: nil) }
             for id in commands.keys { answerCommand(id, with: .failure(.disconnected)) }
             for id in pictures.keys { answerPicture(id, with: .failure(.disconnected)) }
         }
@@ -139,7 +154,14 @@ final class DeviceSession {
         case .battery(let status) where status.isValid: onReport(.battery(status))
         case .screenTime(let screenTime) where screenTime.isValid: onReport(.screenTime(screenTime))
         case .files(let list) where list.isValid: answerFileRequest(list.id, with: .success(list.page))
-        case .filesFailed(let failure): answerFileRequest(failure.id, with: .failure(FileListError(failure.reason)))
+        case .filesFailed(let failure):
+            answerFileRequest(failure.id, with: .failure(FileListError(failure.reason)))
+            answerPhotoRequest(failure.id, with: .failure(FileListError(failure.reason)))
+        case .photos(let list) where list.isValid: answerPhotoRequest(list.id, with: .success(list.page))
+        case .thumbnail(let thumbnail):
+            openThumbnails.remove(thumbnail.id)
+            answerThumbnail(thumbnail.id, with: thumbnail.jpeg.isEmpty ? nil : thumbnail.jpeg)
+            askForThumbnails()
         case .notificationSync(let sync) where sync.isValid: onReport(.notificationSync(sync))
         case .notificationPosted(let notification) where notification.isValid: onReport(.notificationPosted(notification))
         case .notificationsRemoved(let ids): onReport(.notificationsRemoved(ids))
@@ -184,6 +206,71 @@ final class DeviceSession {
     private func answerFileRequest(_ id: Int, with result: Result<Page<FileEntry>, FileListError>) {
         fileRequests.removeValue(forKey: id)?.resume(returning: result)
     }
+
+    /// Asks the phone for one page of its photos, the newest first. The same
+    /// rules as for `files`.
+    func photos(page: PageRequest, timeout: Duration = .seconds(15)) async throws(FileListError) -> Page<Photo> {
+        guard !isOver else { throw .disconnected }
+        lastFileRequest += 1
+        let id = lastFileRequest
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            answerPhotoRequest(id, with: .failure(.timedOut))
+        }
+        defer { deadline.cancel() }
+        return try await withCheckedContinuation { continuation in
+            photoRequests[id] = continuation
+            queue.yield(.listPhotos(.init(id: id, page: page)))
+        }.get()
+    }
+
+    private func answerPhotoRequest(_ id: Int, with result: Result<Page<Photo>, FileListError>) {
+        photoRequests.removeValue(forKey: id)?.resume(returning: result)
+    }
+
+    /// Asks the phone for a small picture of a photo. Needs `run`, and a phone
+    /// that has listed its photos. Cancel the task if it is not needed any more.
+    ///
+    /// - Returns: a JPEG, or `nil` if there is none or it took too long.
+    func thumbnail(of photoId: String, timeout: Duration = .seconds(30)) async -> Data? {
+        guard !isOver else { return nil }
+        lastThumbnailRequest += 1
+        let id = lastThumbnailRequest
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            answerThumbnail(id, with: nil)
+        }
+        defer { deadline.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                // Cancelled before it was added.
+                guard !Task.isCancelled else { return continuation.resume(returning: nil) }
+                thumbnailRequests[id] = continuation
+                waitingThumbnails.append(.init(id: id, photo: photoId))
+                askForThumbnails()
+            }
+        } onCancel: {
+            Task { @MainActor in self.answerThumbnail(id, with: nil) }
+        }
+    }
+
+    private func askForThumbnails() {
+        while openThumbnails.count < Self.thumbnailsAtOnce, !waitingThumbnails.isEmpty {
+            let request = waitingThumbnails.removeFirst()
+            openThumbnails.insert(request.id)
+            queue.yield(.loadThumbnail(request))
+        }
+    }
+
+    /// Does nothing if nobody waits any more.
+    private func answerThumbnail(_ id: Int, with jpeg: Data?) {
+        waitingThumbnails.removeAll { $0.id == id }
+        thumbnailRequests.removeValue(forKey: id)?.resume(returning: jpeg)
+    }
+
+    /// The phone makes a few at a time. More would only wait there, where they
+    /// can't be cancelled.
+    private static let thumbnailsAtOnce = min(8, ThumbnailRequest.maxOpen)
 
     /// Asks the phone to do something with its notifications, and waits until it
     /// has. Needs `run`, and a phone that has sent a `notificationSync`: an
@@ -250,14 +337,17 @@ final class DeviceSession {
     /// - Parameters:
     ///   - path: from the top of the phone's storage.
     ///   - offset: where to start, if `receiver` has the first part already.
-    func download(_ path: String, from offset: Int64, to receiver: any FileReceiver) async throws(FileTransferError) {
+    ///   - isUrgent: the user waits to see it, so it doesn't wait for other files.
+    func download(
+        _ path: String, from offset: Int64, isUrgent: Bool = false, to receiver: any FileReceiver
+    ) async throws(FileTransferError) {
         guard !isOver else { throw .disconnected }
         lastTransfer += 1
         let id = lastTransfer
         try await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 transfers.add(id, from: offset, to: receiver, continuation)
-                queue.yield(.downloadFile(.init(id: id, path: path, offset: offset)))
+                queue.yield(.downloadFile(.init(id: id, path: path, offset: offset, urgent: isUrgent ? true : nil)))
                 // Cancelled before it was added.
                 if Task.isCancelled { transfers.cancel(id) }
             }
