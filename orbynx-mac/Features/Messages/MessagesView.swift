@@ -6,6 +6,8 @@ struct MessagesView: View {
     let device: LinkedDevice
     let browser: MessageBrowser
     let source: MessageSource
+    /// Whether the window is in front, so that the user sees what arrives.
+    let isInFront: Bool
 
     @State private var appeared = false
     /// The dialog for a new message.
@@ -38,8 +40,9 @@ struct MessagesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             appeared = true
-            browser.setVisible(true)
+            browser.setVisible(isInFront)
         }
+        .onChange(of: isInFront) { browser.setVisible(isInFront) }
         .onDisappear { browser.setVisible(false) }
         .onChange(of: state, initial: true) { browser.update(state) }
         .task(id: isConnected && state == nil) {

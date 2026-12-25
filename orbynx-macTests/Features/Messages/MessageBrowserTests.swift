@@ -67,30 +67,97 @@ struct MessageBrowserTests {
 
     // MARK: - Unread
 
-    @Test func anOpenConversationHasNoUnreadTexts() async {
+    /// The phone counts the texts that nobody has read, like the Android app does.
+    private func arrived(_ id: String, unread: Int) {
+        phone.texts["1"]?.insert(FakeTexts.text(id), at: 0)
+        phone.conversations[0] = FakeTexts.conversation("1", "+15550100", name: "Maya", text: FakeTexts.text(id), unread: unread)
+    }
+
+    private func change() async {
+        await load()
+        await browser.thread?.texts.finish()
+    }
+
+    /// The phone has to know it: this Mac forgets it when Orbynx quits.
+    @Test func aConversationThatWasViewedIsMarkedAsReadOnThePhone() async {
         browser.setVisible(true)
         await load()
         let maya = phone.conversations[0]
-        #expect(browser.unread(in: maya) == 2)
+        #expect(browser.unread(in: maya) == 2 && phone.read.isEmpty)
         browser.open(maya)
-        #expect(browser.unread(in: maya) == 0)
+        #expect(browser.unread(in: maya) == 0, "at once")
+        #expect(phone.read.isEmpty, "its texts are not on the screen yet")
+        await browser.thread?.texts.finish()
+        #expect(phone.read == ["1 up to 12"])
 
-        // The phone still counts them, so only later ones are new.
-        browser.setVisible(false)
-        let more = FakeTexts.conversation("1", "+15550100", unread: 5)
-        phone.conversations[0] = more
-        await load()
-        #expect(browser.unread(in: more) == 3, "nobody is looking")
+        // The phone says that something changed, which must not go on forever.
+        for _ in 0..<3 { await change() }
+        #expect(phone.read == ["1 up to 12"])
+
+        phone.conversations[0] = FakeTexts.conversation("1", "+15550100", text: FakeTexts.text("12"), unread: 0)
+        await change()
+        #expect(browser.unread(in: phone.conversations[0]) == 0 && phone.read.count == 1)
+    }
+
+    @Test func aTextThatArrivesInTheOpenConversationIsRead() async {
         browser.setVisible(true)
-        #expect(browser.unread(in: more) == 0)
+        await load()
+        browser.open(phone.conversations[0])
+        await change()
+        arrived("13", unread: 1)
+        await change()
+        #expect(browser.unread(in: phone.conversations[0]) == 0)
+        #expect(phone.read == ["1 up to 12", "1 up to 13"])
+    }
 
-        // The phone's user read them there, and then one arrived.
+    /// The conversation is open, but the user is in another app or on another page.
+    @Test func aTextThatNobodySeesStaysUnread() async {
+        browser.setVisible(true)
+        await load()
+        browser.open(phone.conversations[0])
+        await change()
         browser.setVisible(false)
-        phone.conversations[0] = FakeTexts.conversation("1", "+15550100", unread: 0)
+        arrived("13", unread: 1)
+        await change()
+        #expect(browser.unread(in: phone.conversations[0]) == 1 && phone.read == ["1 up to 12"])
+
+        browser.setVisible(true)
+        #expect(browser.unread(in: phone.conversations[0]) == 0 && phone.read == ["1 up to 12", "1 up to 13"])
+    }
+
+    @Test func nothingIsMarkedWithoutUnreadTexts() async {
+        browser.setVisible(true)
         await load()
-        phone.conversations[0] = FakeTexts.conversation("1", "+15550100", unread: 1)
+        browser.open(phone.conversations[1])
+        await change()
+        #expect(phone.read.isEmpty)
+    }
+
+    /// The connection may have ended before the phone got it.
+    @Test func afterALostConnectionThePhoneIsToldAgain() async {
+        browser.setVisible(true)
         await load()
-        #expect(browser.unread(in: phone.conversations[0]) == 1)
+        browser.open(phone.conversations[0])
+        await browser.thread?.texts.finish()
+        browser.update(nil)
+        browser.setVisible(false)
+        browser.setVisible(true)
+        #expect(phone.read.count == 1, "it can't be told now")
+        await change()
+        #expect(phone.read == ["1 up to 12", "1 up to 12"])
+    }
+
+    /// The text of a result is an old one, but the user sees all of them.
+    @Test func aConversationFromTheSearchIsReadUpToItsNewestText() async throws {
+        phone.conversations[0] = FakeTexts.conversation("1", "+15550100", name: "Maya", text: FakeTexts.text("12", "See you at 7?"), unread: 2)
+        browser.setVisible(true)
+        await load()
+        browser.search("Maya")
+        try await eventually("found") { browser.results != nil }
+        let result = FakeTexts.conversation("1", "+15550100", name: "Maya", text: FakeTexts.text("11", "Dinner?"), unread: 2)
+        browser.open(result)
+        await browser.thread?.texts.finish()
+        #expect(browser.unread(in: result) == 0 && phone.read == ["1 up to 12"])
     }
 
     // MARK: - Search

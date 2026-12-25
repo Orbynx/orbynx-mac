@@ -62,6 +62,7 @@ final class AppServices {
                 guard let connections = self?.connections else { throw .offline }
                 return try await connections.contacts(on: id, matching: query, page: page)
             },
+            markRead: { [weak self] in self?.connections?.markRead($1, upTo: $2, on: $0) },
             send: { [weak self] id, text, number throws(TextSendError) in
                 guard let connections = self?.connections else { throw .offline }
                 return try await connections.send(text, to: number, from: id)

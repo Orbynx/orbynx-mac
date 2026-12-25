@@ -42,6 +42,8 @@ final class ConversationThread: Identifiable {
         fileprivate init(row: ThreadRow.ID) { self.row = row }
     }
 
+    /// Called after `texts` were loaded.
+    @ObservationIgnored var onLoad: () -> Void = {}
     @ObservationIgnored private var outgoing: [OutgoingText] = []
     /// A text keeps the row it had while it was sent, so that it doesn't jump.
     @ObservationIgnored private var rowIds: [TextMessage.ID: ThreadRow.ID] = [:]
@@ -56,7 +58,10 @@ final class ConversationThread: Identifiable {
         let id = conversation.id
         texts = PagedList(pageSize: pageSize) { page throws(FileListError) in try await source.texts(deviceId, id, page) }
         transmit = { text, number throws(TextSendError) in try await source.send(deviceId, text, number) }
-        texts.onLoad = { [weak self] in self?.settle() }
+        texts.onLoad = { [weak self] in
+            self?.settle()
+            self?.onLoad()
+        }
     }
 
     /// `nil` if nobody can answer it, such as a bank, or several people at once.

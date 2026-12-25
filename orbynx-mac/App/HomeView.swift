@@ -93,7 +93,7 @@ struct HomeView<LinkScreen: View>: View {
                     } else if page == .messages {
                         MessagesView(
                             device: device, browser: messageBrowsers.model(for: device.id) { MessageBrowser(deviceId: device.id, source: messages) },
-                            source: messages
+                            source: messages, isInFront: navigation.isInFront
                         )
                     } else if page == .notifications, let inbox = inbox(device.id) {
                         NotificationsView(device: device, inbox: inbox)

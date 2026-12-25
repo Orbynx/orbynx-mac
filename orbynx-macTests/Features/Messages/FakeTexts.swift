@@ -17,6 +17,8 @@ final class FakeTexts {
     /// What was asked for, such as `conversations maya` or `texts 3 @2`.
     private(set) var requests: [String] = []
     private(set) var sent: [String] = []
+    /// What was marked as read, such as `1 up to 12`.
+    private(set) var read: [String] = []
 
     var source: MessageSource {
         MessageSource(
@@ -30,6 +32,7 @@ final class FakeTexts {
             contacts: { [self] _, query, page throws(FileListError) in
                 try await list("contacts \(query ?? "")", page) { query.map { query in contacts.filter { $0.name.contains(query) } } ?? contacts }
             },
+            markRead: { [self] _, conversation, text in read.append("\(conversation) up to \(text)") },
             send: { [self] _, text, number throws(TextSendError) in
                 sent.append("\(number): \(text)")
                 await pause()

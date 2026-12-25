@@ -16,10 +16,13 @@ final class MessageBrowser {
     /// Whether the phone can be asked.
     private(set) var isReady = false
 
-    /// How many unread texts the user has seen here. Only the phone can mark
-    /// them as read, so it still counts them.
-    private var seen: [Conversation.ID: Int] = [:]
-    /// Whether the page is on the screen.
+    /// The newest text that the user has seen in each conversation. Hides the
+    /// number of unread ones until the phone knows it, which then remembers it.
+    private var seen: [Conversation.ID: TextMessage.ID] = [:]
+    /// Up to where the phone was told, in this session.
+    @ObservationIgnored private var told: [Conversation.ID: TextMessage.ID] = [:]
+    /// Whether the user can see the page: a text that arrives while they are
+    /// in another app is not read.
     @ObservationIgnored private var isVisible = false
     /// Those that were open before, with their drafts.
     @ObservationIgnored private var threads: [Conversation.ID: ConversationThread] = [:]
@@ -43,6 +46,8 @@ final class MessageBrowser {
     ///   texts stay then.
     func update(_ state: DeviceConnections.TextsState?) {
         isReady = state?.access ?? false
+        // It may not have got the last ones.
+        if !isReady { told = [:] }
         guard let state else { return }
         guard state.access else {
             endSearch()
@@ -91,13 +96,21 @@ final class MessageBrowser {
     // MARK: - Conversations
 
     /// How many texts to show as new.
-    func unread(in conversation: Conversation) -> Int { max(0, conversation.unread - (seen[conversation.id] ?? 0)) }
+    func unread(in conversation: Conversation) -> Int {
+        seen[conversation.id] == newestText(of: conversation) ? 0 : conversation.unread
+    }
+
+    /// In a search, `conversation.text` is the one that was found.
+    private func newestText(of conversation: Conversation) -> TextMessage.ID {
+        (conversations.items.first { $0.id == conversation.id } ?? conversation).text.id
+    }
 
     /// - Parameter conversation: from the list, or from the results. Then it
     ///   opens at the text that was found.
     func open(_ conversation: Conversation) {
         expected = nil
         let thread = threads[conversation.id] ?? ConversationThread(conversation, deviceId: deviceId, source: source)
+        thread.onLoad = { [weak self] in self?.markSeen() }
         threads[conversation.id] = thread
         self.thread = thread
         if isReady { thread.texts.reload() }
@@ -125,17 +138,20 @@ final class MessageBrowser {
     }
 
     private func conversationsLoaded() {
-        for conversation in conversations.items {
-            threads[conversation.id]?.conversation = conversation
-            // The phone's user has read some of them there.
-            if let count = seen[conversation.id], count > conversation.unread { seen[conversation.id] = conversation.unread }
-        }
+        for conversation in conversations.items { threads[conversation.id]?.conversation = conversation }
         openExpected()
         markSeen()
     }
 
     private func markSeen() {
-        guard isVisible, let conversation = thread?.conversation, seen[conversation.id] != conversation.unread else { return }
-        seen[conversation.id] = conversation.unread
+        guard isVisible, let thread else { return }
+        let conversation = thread.conversation
+        let newest = newestText(of: conversation)
+        if seen[conversation.id] != newest { seen[conversation.id] = newest }
+        // Only what is really on the screen, and not again after each change.
+        guard isReady, conversation.unread > 0, thread.texts.status == .loaded, let shown = thread.texts.items.first?.id,
+              told[conversation.id] != shown else { return }
+        told[conversation.id] = shown
+        source.markRead(deviceId, conversation.id, shown)
     }
 }
