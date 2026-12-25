@@ -69,13 +69,17 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     case loadImage(id: String)                                   // 0x27
     case image(NotificationImage)                                // 0x28 phone → Mac
 
-    /// Mac → phone: one page of all photos. The phone answers each with
-    /// `photos` or `filesFailed`.
+    /// Mac → phone: one page of an album, or of all photos. The phone answers
+    /// each with `photos` or `filesFailed`.
     case listPhotos(PhotoListRequest)                            // 0x29
     case photos(PhotoList)                                       // 0x2A phone → Mac
     /// Mac → phone. The phone answers each with `thumbnail`, in any order.
     case loadThumbnail(ThumbnailRequest)                         // 0x2B
     case thumbnail(Thumbnail)                                    // 0x2C phone → Mac
+    /// Mac → phone: one page of the albums. The phone answers each with
+    /// `albums` or `filesFailed`.
+    case listAlbums(AlbumListRequest)                            // 0x2D
+    case albums(AlbumList)                                       // 0x2E phone → Mac
 
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
@@ -123,6 +127,8 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .photos(let list): try [0x2A] + json.encode(list)
         case .loadThumbnail(let request): try [0x2B] + json.encode(request)
         case .thumbnail(let thumbnail): Self.bytes(0x2C, thumbnail.id, thumbnail.jpeg)
+        case .listAlbums(let request): try [0x2D] + json.encode(request)
+        case .albums(let list): try [0x2E] + json.encode(list)
         }
     }
 
@@ -184,6 +190,8 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x2C:
                 guard body.count >= 4 else { throw SecureChannelError.unexpectedMessage }
                 self = .thumbnail(.init(id: Self.id(in: body), jpeg: body.dropFirst(4)))
+            case 0x2D: self = .listAlbums(try json.decode(AlbumListRequest.self, from: body))
+            case 0x2E: self = .albums(try json.decode(AlbumList.self, from: body))
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {

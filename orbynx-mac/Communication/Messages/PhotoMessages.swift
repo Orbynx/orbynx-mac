@@ -1,12 +1,83 @@
 import Foundation
 
-/// Asks for the phone's photos, from all folders, the newest first. Shared
-/// contract with Android.
+/// Asks for the phone's albums. Shared contract with Android.
+nonisolated struct AlbumListRequest: Codable, Equatable, Sendable {
+    /// Chosen by this Mac, from the same numbers as `FileListRequest.id`. The
+    /// answer repeats it.
+    let id: Int
+    let page: PageRequest
+}
+
+/// The answer to an `AlbumListRequest`, in the order to show them. The other
+/// one is a `FileListFailure`.
+nonisolated struct AlbumList: Codable, Equatable, Sendable {
+    let id: Int
+    let page: Page<PhotoAlbum>
+
+    var isValid: Bool { page.isValid && page.items.allSatisfy(\.isValid) }
+}
+
+/// Some of a phone's photos. One photo can be in several. Private to the
+/// phone's user: never log or store it.
+nonisolated struct PhotoAlbum: Codable, Equatable, Identifiable, Sendable {
+    nonisolated enum Kind: String, Codable, Sendable {
+        /// All photos.
+        case recents
+        case camera
+        case favorites
+        case screenshots
+        /// Any other folder with photos.
+        case folder
+    }
+
+    /// For `PhotoListRequest.album`. Only the phone knows what it means.
+    let id: String
+    /// Often the name of a folder. Show `displayName` instead.
+    let name: String
+    let kind: Kind
+    /// How many photos it has.
+    let count: Int
+    /// The newest photo. `nil` if it has none.
+    let cover: Photo?
+
+    init(id: String, name: String, kind: Kind, count: Int, cover: Photo? = nil) {
+        (self.id, self.name, self.kind, self.count, self.cover) = (id, name, kind, count, cover)
+    }
+
+    /// A newer phone may know more kinds.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        kind = Kind(rawValue: try values.decode(String.self, forKey: .kind)) ?? .folder
+        count = try values.decode(Int.self, forKey: .count)
+        cover = try values.decodeIfPresent(Photo.self, forKey: .cover)
+    }
+
+    /// The phone is trusted, but its messages are still input from the network.
+    var isValid: Bool {
+        (1...4096).contains(id.utf8.count) && folder.isValid && count >= 0 && cover?.isValid ?? true
+    }
+
+    var displayName: String { folder.displayName }
+
+    /// Its name follows the same rules.
+    private var folder: FileEntry { FileEntry(name: name, kind: .folder, modified: 0) }
+}
+
+/// Asks for the photos of one album, the newest first. Shared contract with
+/// Android.
 nonisolated struct PhotoListRequest: Codable, Equatable, Sendable {
     /// Chosen by this Mac, from the same numbers as `FileListRequest.id`. The
     /// answer repeats it.
     let id: Int
     let page: PageRequest
+    /// `PhotoAlbum.id`. `nil` for all photos.
+    let album: String?
+
+    init(id: Int, page: PageRequest, album: String? = nil) {
+        (self.id, self.page, self.album) = (id, page, album)
+    }
 }
 
 /// The answer to a `PhotoListRequest`. The other one is a `FileListFailure`.

@@ -104,6 +104,16 @@ struct PeerMessageTests {
         ], next: "1798000000:7", total: 240))), 0x2A,
          #"{"id":10,"page":{"items":[{"id":"42","path":"DCIM/Camera/IMG_2.jpg","taken":1798000001,"size":5000000,"type":"image/jpeg","width":3000,"height":4000},{"id":"7","path":"Pictures/a.webp","taken":1798000000,"size":9}],"next":"1798000000:7","total":240}}"#),
         (.loadThumbnail(.init(id: 11, photo: "42")), 0x2B, #"{"id":11,"photo":"42"}"#),
+        (.listPhotos(.init(id: 12, page: .init(limit: 200), album: "DCIM/Trips")), 0x29, #"{"id":12,"page":{"limit":200},"album":"DCIM/Trips"}"#),
+        (.listAlbums(.init(id: 13, page: .init(limit: 200, cursor: "/camera"))), 0x2D, #"{"id":13,"page":{"limit":200,"cursor":"/camera"}}"#),
+        (.albums(.init(id: 13, page: .init(items: [
+            .init(id: "/recents", name: "Recents", kind: .recents, count: 1204, cover: .init(id: "7", path: "Pictures/a.webp", taken: 1_798_000_000, size: 9)),
+            .init(id: "/camera", name: "Camera", kind: .camera, count: 1, cover: .init(id: "7", path: "Pictures/a.webp", taken: 1_798_000_000, size: 9)),
+            .init(id: "/favorites", name: "Favorites", kind: .favorites, count: 0),
+            .init(id: "/screenshots", name: "Screenshots", kind: .screenshots, count: 0),
+            .init(id: "DCIM/Trips", name: "Trips", kind: .folder, count: 0),
+        ], next: "DCIM/Trips", total: 9))), 0x2E,
+         #"{"id":13,"page":{"items":[{"id":"/recents","name":"Recents","kind":"recents","count":1204,"cover":{"id":"7","path":"Pictures/a.webp","taken":1798000000,"size":9}},{"id":"/camera","name":"Camera","kind":"camera","count":1,"cover":{"id":"7","path":"Pictures/a.webp","taken":1798000000,"size":9}},{"id":"/favorites","name":"Favorites","kind":"favorites","count":0},{"id":"/screenshots","name":"Screenshots","kind":"screenshots","count":0},{"id":"DCIM/Trips","name":"Trips","kind":"folder","count":0}],"next":"DCIM/Trips","total":9}}"#),
     ]
 
     private func bytes(_ type: UInt8, _ body: String) -> Data { [type] + Data(body.utf8) }
@@ -166,7 +176,7 @@ struct PeerMessageTests {
     }
 
     @Test(arguments: [
-        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x2D, ""), (0xFF, ""), // unknown types
+        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x2F, ""), (0xFF, ""), // unknown types
         (0x01, ""), (0x01, "{}"), (0x01, "not json"),
         (0x01, #"{"sid":"not-a-uuid","device":\#(phoneJSON)}"#),
         (0x01, #"{"sid":"6F1E2D3C-4B5A-4978-8A6B-5C4D3E2F1A0B","device":\#(phoneJSON)}"#), // uppercase
@@ -214,6 +224,7 @@ struct PeerMessageTests {
         (0x2B, ""),
         (0x2B, #"{"id":1}"#),
         (0x2C, ""), (0x2C, "\0\0\u{1}"), // no whole id
+        (0x2D, #"{"id":1}"#), (0x2E, #"{"id":1,"page":{"items":[{"id":"a","name":"a","count":1}],"total":1}}"#), // an album without its kind
     ] as [(UInt8, String)])
     func refusesMalformedMessages(type: UInt8, body: String) {
         #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: bytes(type, body)) }
