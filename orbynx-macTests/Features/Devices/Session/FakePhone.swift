@@ -30,6 +30,9 @@ final class FakePhone {
     /// What it answers when it is asked for albums, photos or a thumbnail.
     var answerPhotos: (PeerMessage) -> [PeerMessage] = { _ in [] }
 
+    /// What it answers when it is asked for conversations, texts or contacts, or to send a text.
+    var answerTexts: (PeerMessage) -> [PeerMessage] = { _ in [] }
+
     /// What it answers when it is asked for a file.
     var answerDownload: (FileDownloadRequest) -> [PeerMessage] = { _ in [] }
 
@@ -55,7 +58,7 @@ final class FakePhone {
     var details: DeviceDescription { .init(id: id, name: name, model: "Google Pixel 9", os: "Android 17", kind: "phone") }
     var pings: Int { received.count { $0 == .ping } }
     var greetings: Int { received.count { if case .hello = $0 { true } else { false } } }
-    var subscriptions: Int { received.count { $0 == .subscribe(["battery", "screenTime", "notifications"]) } }
+    var subscriptions: Int { received.count { $0 == .subscribe(["battery", "screenTime", "notifications", "texts"]) } }
 
     /// Links it with a Mac.
     @discardableResult
@@ -96,6 +99,8 @@ final class FakePhone {
                 for answer in answerNotifications(message) { try await channel.send(answer) }
             case .listAlbums, .listPhotos, .loadThumbnail:
                 for answer in answerPhotos(message) { try await channel.send(answer) }
+            case .listConversations, .listTexts, .listContacts, .sendText:
+                for answer in answerTexts(message) { try await channel.send(answer) }
             default: break
             }
             if case .listFiles(let request) = message { for answer in answerFiles(request) { try await channel.send(answer) } }

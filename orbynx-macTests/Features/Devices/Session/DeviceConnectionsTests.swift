@@ -244,6 +244,35 @@ final class DeviceConnectionsTests {
         #expect(device != nil && device?.battery == nil)
     }
 
+    /// An older phone app would end the session.
+    @Test func aPhoneThatSaysNothingAboutTextsIsNotAskedForThem() async throws {
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        phone.answerTexts = { message in
+            switch message {
+            case .listConversations(let request): [.conversations(.init(id: request.id, page: .init(items: [], total: 0)))]
+            case .sendText(let request): [.textResult(.init(request: request.request, conversation: "3"))]
+            default: []
+            }
+        }
+        #expect(connections.textsState(of: "phone-1") == nil)
+        await #expect(throws: FileListError.offline) { try await connections.conversations(on: "phone-1", matching: nil, page: .init()) }
+        await #expect(throws: TextSendError.offline) { try await connections.send("Hi", to: "123", from: "phone-1") }
+
+        try await phone.session?.send(.textsChanged(.init(access: true)))
+        try await eventually("it knows them") { connections.textsState(of: "phone-1")?.access == true }
+        #expect(try await connections.conversations(on: "phone-1", matching: nil, page: .init()).items.isEmpty)
+        #expect(try await connections.send("Hi", to: "123", from: "phone-1") == "3")
+
+        let first = connections.textsState(of: "phone-1")
+        try await phone.session?.send(.textsChanged(.init(access: true)))
+        try await eventually("another change") { connections.textsState(of: "phone-1") != first }
+
+        bonjour.listed = [:]
+        phone.session?.close()
+        try await eventually("gone") { connections.textsState(of: "phone-1") == nil }
+    }
+
     @Test func theInboxOfAPhoneStaysUntilItIsRemoved() async throws {
         let phone = try await FakePhone()
         defer { phone.stop() }

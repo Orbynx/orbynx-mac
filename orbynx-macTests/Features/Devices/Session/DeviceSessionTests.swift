@@ -368,6 +368,97 @@ struct DeviceSessionTests {
         #expect(await session.thumbnail(of: "21") == Data("21".utf8), "an answer that nobody waits for is ignored")
     }
 
+    // MARK: - Texts
+
+    private static let text = TextMessage(id: "1", text: "Hi", time: 1, mine: false)
+
+    @Test func listsConversationsTextsAndContacts() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let conversation = Conversation(id: "3", recipients: [.init(number: "123")], text: Self.text, unread: 1, canReply: true)
+        let contact = PhoneContact(name: "Maya", number: "123")
+        phone.answerTexts = { message in
+            switch message {
+            case .listConversations(let request): [.conversations(.init(id: request.id, page: .init(items: [conversation], next: request.query, total: 5)))]
+            case .listTexts(let request): [.texts(.init(id: request.id, page: .init(items: [Self.text], next: request.conversation, total: 1)))]
+            case .listContacts(let request): [.contacts(.init(id: request.id, page: .init(items: [contact], next: request.query, total: 1)))]
+            default: []
+            }
+        }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        defer { run.cancel() }
+        #expect(try await session.conversations(matching: "ma", page: .init()) == .init(items: [conversation], next: "ma", total: 5))
+        #expect(try await session.texts(in: "3", page: .init()) == .init(items: [Self.text], next: "3", total: 1))
+        #expect(try await session.contacts(matching: nil, page: .init()) == .init(items: [contact], total: 1))
+
+        phone.answerTexts = { message in
+            guard case .listTexts(let request) = message else { return [] }
+            return [.filesFailed(.init(id: request.id, reason: .noAccess))]
+        }
+        await #expect(throws: FileListError.noAccess) { try await session.texts(in: "3", page: .init()) }
+        await #expect(throws: FileListError.timedOut) { try await session.contacts(matching: nil, page: .init(), timeout: .milliseconds(20)) }
+        let waiting = Task { try await session.conversations(matching: nil, page: .init()) }
+        try await eventually("asked") { phone.received.count { if case .listConversations = $0 { true } else { false } } == 2 }
+        phone.session?.close()
+        await #expect(throws: FileListError.disconnected) { try await waiting.value }
+    }
+
+    @Test func aTextOutsideTheContractEndsTheSession() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.answerTexts = { _ in [.texts(.init(id: 1, page: .init(items: [.init(id: "", text: "a", time: 1, mine: false)], total: 1)))] }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        await #expect(throws: FileListError.disconnected) { try await session.texts(in: "3", page: .init()) }
+        await #expect(throws: SecureChannelError.unexpectedMessage) { try await run.value }
+    }
+
+    @Test func sendsATextAndSaysWhatBecameOfIt() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        defer { run.cancel() }
+        var failure: SendTextResult.Failure?
+        phone.answerTexts = { message in
+            guard case .sendText(let request) = message else { return [] }
+            return [.textResult(.init(request: request.request, conversation: failure == nil ? "3" : nil, failure: failure))]
+        }
+        #expect(try await session.send("Hi", to: "+15550100") == "3")
+        #expect(phone.received.last == .sendText(.init(request: 1, to: "+15550100", text: "Hi")))
+        for (answer, error) in [(SendTextResult.Failure.noAccess, TextSendError.noAccess), (.noService, .noService), (.failed, .refused), (.unconfirmed, .unconfirmed)] {
+            failure = answer
+            await #expect(throws: error) { try await session.send("Hi", to: "123") }
+        }
+
+        // The phone would end the session, so it is never asked.
+        let asked = phone.received.count
+        for (text, number) in [(" ", "123"), ("Hi", "12"), ("Hi", "555 0100"), (String(repeating: "a", count: 1_601), "123")] {
+            await #expect(throws: TextSendError.refused) { try await session.send(text, to: number) }
+        }
+        #expect(phone.received.count == asked)
+    }
+
+    /// It may have been sent, so nobody may say that it was not.
+    @Test func aTextWithoutAnAnswerIsUnconfirmed() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        await #expect(throws: TextSendError.unconfirmed) { try await session.send("Hi", to: "123", timeout: .milliseconds(20)) }
+
+        // That one still counts at the phone.
+        let waiting = (2...16).map { number in Task { try await session.send("\(number)", to: "123") } }
+        try await eventually("all on their way") { phone.received.count { if case .sendText = $0 { true } else { false } } == 16 }
+        await #expect(throws: TextSendError.refused) { try await session.send("One more", to: "123") }
+
+        phone.session?.close()
+        for text in waiting { await #expect(throws: TextSendError.unconfirmed) { try await text.value } }
+        _ = await run.result
+        await #expect(throws: TextSendError.offline) { try await session.send("Hi", to: "123") }
+    }
+
     /// Many times: hanging up too early loses the message only sometimes.
     @Test func unlinkingAlwaysReachesThePhone() async throws {
         let phone = try await FakePhone()

@@ -20,6 +20,18 @@ final class DeviceConnections {
     /// The last reports of each phone. Kept after it leaves, but never saved.
     private var reports: [String: Reports] = [:]
 
+    /// What each connected phone last said about its texts. Not in
+    /// `LinkedDevice`, for the same reason as the notifications.
+    private var textsStates: [String: TextsState] = [:]
+    @ObservationIgnored private var lastTextsRevision = 0
+
+    /// Whether a phone shares its texts, and which state of them this is.
+    struct TextsState: Equatable {
+        let access: Bool
+        /// Different after every change.
+        let revision: Int
+    }
+
     /// By device id. Not in `LinkedDevice`: every new notification would draw
     /// everything again that shows a device.
     @ObservationIgnored private var inboxes: [String: NotificationInbox] = [:]
@@ -104,12 +116,14 @@ final class DeviceConnections {
         try store.revoke(deviceId: id)
         removedThisMac.remove(id)
         reports[id] = nil
+        textsStates[id] = nil
         inboxes.removeValue(forKey: id)?.forget()
         // A running attempt notices by itself, also in the middle of connecting.
         sessions[id]?.unlink()
     }
 
-    /// Asks a connected device for its current battery, screen time and notifications.
+    /// Asks a connected device for its current battery, screen time and
+    /// notifications, and whether its texts changed.
     func refresh(_ id: String) {
         sessions[id]?.subscribe()
     }
@@ -154,6 +168,37 @@ final class DeviceConnections {
         await sessions[id]?.thumbnail(of: photoId)
     }
 
+    /// `nil` while the device isn't connected, and for a phone app that doesn't
+    /// know texts. Then nothing about texts may be asked.
+    func textsState(of id: String) -> TextsState? { textsStates[id] }
+
+    /// One page of the conversations on a connected device. Never saved. See `DeviceSession.conversations`.
+    func conversations(on id: String, matching query: String?, page: PageRequest) async throws(FileListError) -> Page<Conversation> {
+        try await textsSession(id).conversations(matching: query, page: page)
+    }
+
+    /// One page of a conversation on a connected device. Never saved.
+    func texts(on id: String, in conversation: Conversation.ID, page: PageRequest) async throws(FileListError) -> Page<TextMessage> {
+        try await textsSession(id).texts(in: conversation, page: page)
+    }
+
+    /// One page of the contacts on a connected device. Never saved.
+    func contacts(on id: String, matching query: String?, page: PageRequest) async throws(FileListError) -> Page<PhoneContact> {
+        try await textsSession(id).contacts(matching: query, page: page)
+    }
+
+    /// Has a connected device send a text. See `DeviceSession.send`.
+    func send(_ text: String, to number: String, from id: String) async throws(TextSendError) -> Conversation.ID? {
+        guard textsStates[id] != nil, let session = sessions[id] else { throw .offline }
+        return try await session.send(text, to: number)
+    }
+
+    /// An older phone would end the session when it is asked for texts.
+    private func textsSession(_ id: String) throws(FileListError) -> DeviceSession {
+        guard textsStates[id] != nil, let session = sessions[id] else { throw .offline }
+        return session
+    }
+
     /// The open session of each connected device, by device id.
     var openSessions: [String: UUID] { sessions.mapValues(\.id) }
 
@@ -180,6 +225,7 @@ final class DeviceConnections {
         for attempt in attempts.values { attempt.task.cancel() }
         attempts = [:]
         sessions = [:]
+        textsStates = [:]
         connecting = []
     }
 
@@ -257,6 +303,7 @@ final class DeviceConnections {
             inboxes[id]?.disconnected(session)
             if sessions[id] === session {
                 sessions[id] = nil
+                textsStates[id] = nil
                 // When it was last there. It may be removed by now.
                 try? store.recordConnection(deviceId: id)
             }
@@ -270,6 +317,9 @@ final class DeviceConnections {
             case .notificationSync(let sync): inbox(of: id).sync(sync)
             case .notificationPosted(let notification): inbox(of: id).post(notification)
             case .notificationsRemoved(let ids): inbox(of: id).remove(ids)
+            case .textsChanged(let change):
+                lastTextsRevision += 1
+                textsStates[id] = TextsState(access: change.access, revision: lastTextsRevision)
             }
         }
     }

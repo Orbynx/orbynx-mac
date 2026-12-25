@@ -14,6 +14,7 @@ final class DeviceSession {
         case notificationSync(NotificationSync)
         case notificationPosted(PhoneNotification)
         case notificationsRemoved([String])
+        case textsChanged(TextsChange)
     }
 
     /// Tells it apart from earlier sessions with the same phone.
@@ -32,7 +33,10 @@ final class DeviceSession {
     private var fileRequests: Waiting<FileEntry> = [:]
     private var photoRequests: Waiting<Photo> = [:]
     private var albumRequests: Waiting<PhotoAlbum> = [:]
-    /// For all three, because they share the message for a failure.
+    private var conversationRequests: Waiting<Conversation> = [:]
+    private var textRequests: Waiting<TextMessage> = [:]
+    private var contactRequests: Waiting<PhoneContact> = [:]
+    /// For all of them, because they share the message for a failure.
     private var lastListRequest = 0
 
     /// Who waits for each thumbnail, by the number of its request.
@@ -44,6 +48,12 @@ final class DeviceSession {
     /// Those that would be too many at once. They leave when nobody waits any
     /// more, so the user gets what is on the screen now.
     private var waitingThumbnails: [ThumbnailRequest] = []
+
+    /// Who waits until each text is sent, by its request number.
+    private var outgoingTexts: [Int: CheckedContinuation<Result<Conversation.ID?, TextSendError>, Never>] = [:]
+    private var lastOutgoingText = 0
+    /// Those that the phone has not answered, also if nobody waits any more.
+    private var openOutgoingTexts: Set<Int> = []
 
     /// A picture of a notification. Without `data`, the phone has it no more.
     struct Picture {
@@ -113,7 +123,10 @@ final class DeviceSession {
             channel.close()
             isOver = true
             transfers.end()
-            for id in [Int](fileRequests.keys) + photoRequests.keys + albumRequests.keys { listFailed(id, .disconnected) }
+            let listRequests = [Int](fileRequests.keys) + photoRequests.keys + albumRequests.keys
+                + conversationRequests.keys + textRequests.keys + contactRequests.keys
+            for id in listRequests { listFailed(id, .disconnected) }
+            for id in outgoingTexts.keys { answerText(id, with: .failure(.unconfirmed)) }
             for id in thumbnailRequests.keys { answerThumbnail(id, with: nil) }
             for id in commands.keys { answerCommand(id, with: .failure(.disconnected)) }
             for id in pictures.keys { answerPicture(id, with: .failure(.disconnected)) }
@@ -161,6 +174,13 @@ final class DeviceSession {
             openThumbnails.remove(thumbnail.id)
             answerThumbnail(thumbnail.id, with: thumbnail.jpeg.isEmpty ? nil : thumbnail.jpeg)
             askForThumbnails()
+        case .textsChanged(let change): onReport(.textsChanged(change))
+        case .conversations(let list) where list.isValid: answer(\.conversationRequests, list.id, with: .success(list.page))
+        case .texts(let list) where list.isValid: answer(\.textRequests, list.id, with: .success(list.page))
+        case .contacts(let list) where list.isValid: answer(\.contactRequests, list.id, with: .success(list.page))
+        case .textResult(let result):
+            openOutgoingTexts.remove(result.request)
+            answerText(result.request, with: result.failure.map { .failure(.init($0)) } ?? .success(result.conversation))
         case .notificationSync(let sync) where sync.isValid: onReport(.notificationSync(sync))
         case .notificationPosted(let notification) where notification.isValid: onReport(.notificationPosted(notification))
         case .notificationsRemoved(let ids): onReport(.notificationsRemoved(ids))
@@ -203,6 +223,55 @@ final class DeviceSession {
         try await list(\.photoRequests, timeout) { .listPhotos(.init(id: $0, page: page, album: album)) }
     }
 
+    /// Asks the phone for one page of its conversations, the newest first. The
+    /// same rules as for `files`. Needs a phone that has sent `textsChanged`,
+    /// like the other requests for texts: an older one would end the session.
+    ///
+    /// - Parameter query: only those whose name, number or texts contain it.
+    func conversations(matching query: String?, page: PageRequest, timeout: Duration = .seconds(15)) async throws(FileListError) -> Page<Conversation> {
+        try await list(\.conversationRequests, timeout) { .listConversations(.init(id: $0, page: page, query: query)) }
+    }
+
+    /// Asks the phone for one page of a conversation, the newest text first.
+    func texts(in conversation: Conversation.ID, page: PageRequest, timeout: Duration = .seconds(15)) async throws(FileListError) -> Page<TextMessage> {
+        try await list(\.textRequests, timeout) { .listTexts(.init(id: $0, conversation: conversation, page: page)) }
+    }
+
+    /// Asks the phone for one page of its contacts, by name.
+    func contacts(matching query: String?, page: PageRequest, timeout: Duration = .seconds(15)) async throws(FileListError) -> Page<PhoneContact> {
+        try await list(\.contactRequests, timeout) { .listContacts(.init(id: $0, page: page, query: query)) }
+    }
+
+    /// Has the phone send a text, and waits until the mobile network has taken
+    /// it. It is never sent again by itself. The phone sends one after the
+    /// other, so this can wait for others.
+    ///
+    /// - Parameters:
+    ///   - number: from `SendTextRequest.number(from:)`.
+    ///   - timeout: longer than the phone waits, which is 40 s.
+    /// - Returns: the conversation it is in, if the phone knows it.
+    func send(_ text: String, to number: String, timeout: Duration = .seconds(60)) async throws(TextSendError) -> Conversation.ID? {
+        guard !isOver else { throw .offline }
+        let request = SendTextRequest(request: lastOutgoingText + 1, to: number, text: text)
+        // The phone would end the session.
+        guard request.isValid, openOutgoingTexts.count < SendTextRequest.maxOpen else { throw .refused }
+        lastOutgoingText = request.request
+        openOutgoingTexts.insert(request.request)
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            answerText(request.request, with: .failure(.unconfirmed))
+        }
+        defer { deadline.cancel() }
+        return try await withCheckedContinuation { continuation in
+            outgoingTexts[request.request] = continuation
+            queue.yield(.sendText(request))
+        }.get()
+    }
+
+    private func answerText(_ request: Int, with result: Result<Conversation.ID?, TextSendError>) {
+        outgoingTexts.removeValue(forKey: request)?.resume(returning: result)
+    }
+
     /// - Parameter request: makes the message for a request number.
     private func list<Item>(
         _ waiting: ReferenceWritableKeyPath<DeviceSession, Waiting<Item>>, _ timeout: Duration, _ request: (Int) -> PeerMessage
@@ -233,6 +302,9 @@ final class DeviceSession {
         answer(\.fileRequests, id, with: .failure(error))
         answer(\.photoRequests, id, with: .failure(error))
         answer(\.albumRequests, id, with: .failure(error))
+        answer(\.conversationRequests, id, with: .failure(error))
+        answer(\.textRequests, id, with: .failure(error))
+        answer(\.contactRequests, id, with: .failure(error))
     }
 
     /// Asks the phone for a small picture of a photo. Needs `run`, and a phone
