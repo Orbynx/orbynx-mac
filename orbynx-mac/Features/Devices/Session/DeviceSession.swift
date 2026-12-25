@@ -27,12 +27,13 @@ final class DeviceSession {
     private let outbox: AsyncStream<PeerMessage>
     private let queue: AsyncStream<PeerMessage>.Continuation
 
-    /// Who waits for the answer to each request for a folder, by its id.
-    private var fileRequests: [Int: CheckedContinuation<Result<Page<FileEntry>, FileListError>, Never>] = [:]
-    /// The same for the photos. Both count with `lastFileRequest`, because they
-    /// share the message for a failure.
-    private var photoRequests: [Int: CheckedContinuation<Result<Page<Photo>, FileListError>, Never>] = [:]
-    private var lastFileRequest = 0
+    /// Who waits for the answer to each request for a page of something, by its id.
+    private typealias Waiting<Item: Codable & Equatable & Sendable> = [Int: CheckedContinuation<Result<Page<Item>, FileListError>, Never>]
+    private var fileRequests: Waiting<FileEntry> = [:]
+    private var photoRequests: Waiting<Photo> = [:]
+    private var albumRequests: Waiting<PhotoAlbum> = [:]
+    /// For all three, because they share the message for a failure.
+    private var lastListRequest = 0
 
     /// Who waits for each thumbnail, by the number of its request.
     private var thumbnailRequests: [Int: CheckedContinuation<Data?, Never>] = [:]
@@ -112,8 +113,7 @@ final class DeviceSession {
             channel.close()
             isOver = true
             transfers.end()
-            for id in fileRequests.keys { answerFileRequest(id, with: .failure(.disconnected)) }
-            for id in photoRequests.keys { answerPhotoRequest(id, with: .failure(.disconnected)) }
+            for id in [Int](fileRequests.keys) + photoRequests.keys + albumRequests.keys { listFailed(id, .disconnected) }
             for id in thumbnailRequests.keys { answerThumbnail(id, with: nil) }
             for id in commands.keys { answerCommand(id, with: .failure(.disconnected)) }
             for id in pictures.keys { answerPicture(id, with: .failure(.disconnected)) }
@@ -153,11 +153,10 @@ final class DeviceSession {
         case .pong: break
         case .battery(let status) where status.isValid: onReport(.battery(status))
         case .screenTime(let screenTime) where screenTime.isValid: onReport(.screenTime(screenTime))
-        case .files(let list) where list.isValid: answerFileRequest(list.id, with: .success(list.page))
-        case .filesFailed(let failure):
-            answerFileRequest(failure.id, with: .failure(FileListError(failure.reason)))
-            answerPhotoRequest(failure.id, with: .failure(FileListError(failure.reason)))
-        case .photos(let list) where list.isValid: answerPhotoRequest(list.id, with: .success(list.page))
+        case .files(let list) where list.isValid: answer(\.fileRequests, list.id, with: .success(list.page))
+        case .filesFailed(let failure): listFailed(failure.id, FileListError(failure.reason))
+        case .photos(let list) where list.isValid: answer(\.photoRequests, list.id, with: .success(list.page))
+        case .albums(let list) where list.isValid: answer(\.albumRequests, list.id, with: .success(list.page))
         case .thumbnail(let thumbnail):
             openThumbnails.remove(thumbnail.id)
             answerThumbnail(thumbnail.id, with: thumbnail.jpeg.isEmpty ? nil : thumbnail.jpeg)
@@ -188,44 +187,52 @@ final class DeviceSession {
     func files(
         in path: String, page: PageRequest, timeout: Duration = .seconds(15)
     ) async throws(FileListError) -> Page<FileEntry> {
+        try await list(\.fileRequests, timeout) { .listFiles(.init(id: $0, path: path, page: page)) }
+    }
+
+    /// Asks the phone for one page of its albums. The same rules as for `files`.
+    func albums(page: PageRequest, timeout: Duration = .seconds(15)) async throws(FileListError) -> Page<PhotoAlbum> {
+        try await list(\.albumRequests, timeout) { .listAlbums(.init(id: $0, page: page)) }
+    }
+
+    /// Asks the phone for one page of an album, the newest photo first. The
+    /// same rules as for `files`.
+    ///
+    /// - Parameter album: `PhotoAlbum.id`. `nil` for all photos.
+    func photos(in album: String?, page: PageRequest, timeout: Duration = .seconds(15)) async throws(FileListError) -> Page<Photo> {
+        try await list(\.photoRequests, timeout) { .listPhotos(.init(id: $0, page: page, album: album)) }
+    }
+
+    /// - Parameter request: makes the message for a request number.
+    private func list<Item>(
+        _ waiting: ReferenceWritableKeyPath<DeviceSession, Waiting<Item>>, _ timeout: Duration, _ request: (Int) -> PeerMessage
+    ) async throws(FileListError) -> Page<Item> {
         guard !isOver else { throw .disconnected }
-        lastFileRequest += 1
-        let id = lastFileRequest
+        lastListRequest += 1
+        let id = lastListRequest
+        let message = request(id)
         let deadline = Task {
             try await Task.sleep(for: timeout)
-            answerFileRequest(id, with: .failure(.timedOut))
+            answer(waiting, id, with: .failure(.timedOut))
         }
         defer { deadline.cancel() }
         return try await withCheckedContinuation { continuation in
-            fileRequests[id] = continuation
-            queue.yield(.listFiles(.init(id: id, path: path, page: page)))
+            self[keyPath: waiting][id] = continuation
+            queue.yield(message)
         }.get()
     }
 
     /// Does nothing if nobody waits any more: the answer came after the deadline.
-    private func answerFileRequest(_ id: Int, with result: Result<Page<FileEntry>, FileListError>) {
-        fileRequests.removeValue(forKey: id)?.resume(returning: result)
+    private func answer<Item>(
+        _ waiting: ReferenceWritableKeyPath<DeviceSession, Waiting<Item>>, _ id: Int, with result: Result<Page<Item>, FileListError>
+    ) {
+        self[keyPath: waiting].removeValue(forKey: id)?.resume(returning: result)
     }
 
-    /// Asks the phone for one page of its photos, the newest first. The same
-    /// rules as for `files`.
-    func photos(page: PageRequest, timeout: Duration = .seconds(15)) async throws(FileListError) -> Page<Photo> {
-        guard !isOver else { throw .disconnected }
-        lastFileRequest += 1
-        let id = lastFileRequest
-        let deadline = Task {
-            try await Task.sleep(for: timeout)
-            answerPhotoRequest(id, with: .failure(.timedOut))
-        }
-        defer { deadline.cancel() }
-        return try await withCheckedContinuation { continuation in
-            photoRequests[id] = continuation
-            queue.yield(.listPhotos(.init(id: id, page: page)))
-        }.get()
-    }
-
-    private func answerPhotoRequest(_ id: Int, with result: Result<Page<Photo>, FileListError>) {
-        photoRequests.removeValue(forKey: id)?.resume(returning: result)
+    private func listFailed(_ id: Int, _ error: FileListError) {
+        answer(\.fileRequests, id, with: .failure(error))
+        answer(\.photoRequests, id, with: .failure(error))
+        answer(\.albumRequests, id, with: .failure(error))
     }
 
     /// Asks the phone for a small picture of a photo. Needs `run`, and a phone

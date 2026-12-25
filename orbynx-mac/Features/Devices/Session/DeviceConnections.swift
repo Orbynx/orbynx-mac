@@ -137,10 +137,16 @@ final class DeviceConnections {
         try await session.download(path, from: offset, isUrgent: isUrgent, to: receiver)
     }
 
-    /// One page of the photos on a connected device, the newest first. Never saved.
-    func photos(on id: String, page: PageRequest) async throws(FileListError) -> Page<Photo> {
+    /// One page of the albums on a connected device. Never saved.
+    func albums(on id: String, page: PageRequest) async throws(FileListError) -> Page<PhotoAlbum> {
         guard let session = sessions[id] else { throw .offline }
-        return try await session.photos(page: page)
+        return try await session.albums(page: page)
+    }
+
+    /// One page of an album on a connected device, the newest photo first. Never saved.
+    func photos(on id: String, in album: String?, page: PageRequest) async throws(FileListError) -> Page<Photo> {
+        guard let session = sessions[id] else { throw .offline }
+        return try await session.photos(in: album, page: page)
     }
 
     /// A small picture of a photo. See `DeviceSession.thumbnail`.

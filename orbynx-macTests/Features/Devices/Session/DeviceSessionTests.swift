@@ -284,28 +284,45 @@ struct DeviceSessionTests {
         phone.received.compactMap { if case .loadThumbnail(let request) = $0 { request.photo } else { nil } }
     }
 
-    @Test func photosAndFoldersShareTheMessageForAFailure() async throws {
+    @Test func albumsPhotosAndFoldersShareTheMessageForAFailure() async throws {
         let phone = try await FakePhone()
         defer { phone.stop() }
         let photos = Page(items: [Self.photo(1)], total: 1)
+        let albums = Page(items: [PhotoAlbum(id: "DCIM", name: "DCIM", kind: .folder, count: 1, cover: Self.photo(1))], total: 1)
         phone.answerFiles = { [.filesFailed(.init(id: $0.id, reason: .notFound))] }
         phone.answerPhotos = { message in
-            guard case .listPhotos(let request) = message else { return [] }
+            if case .listAlbums(let request) = message {
+                return [request.page.cursor == nil ? .albums(.init(id: request.id, page: albums)) : .filesFailed(.init(id: request.id, reason: .noAccess))]
+            }
+            guard case .listPhotos(let request) = message, request.album == "DCIM" else { return [] }
             return [request.page.cursor == nil ? .photos(.init(id: request.id, page: photos)) : .filesFailed(.init(id: request.id, reason: .noAccess))]
         }
         let session = try await open(phone)
         let run = Task { try await session.run() }
         defer { run.cancel() }
-        async let first = session.photos(page: .init())
+        async let first = session.photos(in: "DCIM", page: .init())
+        async let firstAlbums = session.albums(page: .init())
         await #expect(throws: FileListError.notFound) { try await session.files(in: "", page: .init()) }
         #expect(try await first == photos)
-        await #expect(throws: FileListError.noAccess) { try await session.photos(page: .init(cursor: "x")) }
+        #expect(try await firstAlbums == albums)
+        await #expect(throws: FileListError.noAccess) { try await session.albums(page: .init(cursor: "x")) }
+        await #expect(throws: FileListError.noAccess) { try await session.photos(in: "DCIM", page: .init(cursor: "x")) }
         phone.answerPhotos = { _ in [] }
-        await #expect(throws: FileListError.timedOut) { try await session.photos(page: .init(), timeout: .milliseconds(20)) }
-        let waiting = Task { try await session.photos(page: .init()) }
+        await #expect(throws: FileListError.timedOut) { try await session.photos(in: "DCIM", page: .init(), timeout: .milliseconds(20)) }
+        let waiting = Task { try await session.photos(in: "DCIM", page: .init()) }
         try await eventually("asked") { phone.received.count { if case .listPhotos = $0 { true } else { false } } == 4 }
         phone.session?.close()
         await #expect(throws: FileListError.disconnected) { try await waiting.value }
+    }
+
+    @Test func anAlbumOutsideTheContractEndsTheSession() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        phone.answerPhotos = { _ in [.albums(.init(id: 1, page: .init(items: [.init(id: "a", name: "a", kind: .folder, count: -1)], total: 1)))] }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        await #expect(throws: FileListError.disconnected) { try await session.albums(page: .init()) }
+        await #expect(throws: SecureChannelError.unexpectedMessage) { try await run.value }
     }
 
     @Test func aPhotoOutsideTheContractEndsTheSession() async throws {
@@ -315,7 +332,7 @@ struct DeviceSessionTests {
             phone.answerPhotos = { _ in [.photos(.init(id: 1, page: .init(items: [Self.photo(1, path: path)], total: 1)))] }
             let session = try await open(phone)
             let run = Task { try await session.run() }
-            await #expect(throws: FileListError.disconnected) { try await session.photos(page: .init()) }
+            await #expect(throws: FileListError.disconnected) { try await session.photos(in: "DCIM", page: .init()) }
             await #expect(throws: SecureChannelError.unexpectedMessage) { try await run.value }
         }
     }

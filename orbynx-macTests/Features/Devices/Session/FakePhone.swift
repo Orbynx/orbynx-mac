@@ -27,7 +27,7 @@ final class FakePhone {
     /// What it answers to a command for its notifications, or when it is asked for a picture.
     var answerNotifications: (PeerMessage) -> [PeerMessage] = { _ in [] }
 
-    /// What it answers when it is asked for photos or a thumbnail.
+    /// What it answers when it is asked for albums, photos or a thumbnail.
     var answerPhotos: (PeerMessage) -> [PeerMessage] = { _ in [] }
 
     /// What it answers when it is asked for a file.
@@ -94,7 +94,7 @@ final class FakePhone {
             switch message {
             case .clearNotifications, .pressNotification, .snoozeNotification, .loadImage:
                 for answer in answerNotifications(message) { try await channel.send(answer) }
-            case .listPhotos, .loadThumbnail:
+            case .listAlbums, .listPhotos, .loadThumbnail:
                 for answer in answerPhotos(message) { try await channel.send(answer) }
             default: break
             }

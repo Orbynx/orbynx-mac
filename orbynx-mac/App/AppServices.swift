@@ -33,7 +33,7 @@ final class AppServices {
         PhotoSource(
             list: { [weak self] id, page throws(FileListError) in
                 guard let connections = self?.connections else { throw .offline }
-                return try await connections.photos(on: id, page: page)
+                return try await connections.photos(on: id, in: nil, page: page)
             },
             thumbnail: { [weak self] id, photo in await self?.connections?.thumbnail(of: photo, on: id) },
             fetch: { [weak self] id, path, receiver throws(FileTransferError) in
