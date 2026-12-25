@@ -1,6 +1,6 @@
 # Plan: the phone's notifications on the Mac
 
-For `orbynx-mac` and `orbynx-android`. Written 2026-12-24. The decisions in section 3 were approved on 2026-12-24. Steps 1 to 7 are done: section 8 has the results. Step 8 (real phone) has started: a log of the connection runs until 2026-12-25, 15:26.
+For `orbynx-mac` and `orbynx-android`. Written 2026-12-24. The decisions in section 3 were approved on 2026-12-24. Steps 1 to 7 are done: section 8 has the results. Step 8 (real phone) is not finished: the day was logged, and section 8 lists what is still open.
 
 ## 1. Result
 
@@ -319,7 +319,7 @@ This was done with a simulated phone over real Noise, in the real app window, an
 
 **Not tested:** real banners. macOS must first ask for permission, which only the user can give. So their look, their Reply field, and removing them when Orbynx quits are open, and also hours without a window and a sleeping Mac.
 
-### Results of step 8 so far (2026-12-24)
+### Results of step 8 so far (2026-12-24 and 25)
 
 CPH2603, Android 15, debug builds of both apps, normal Wi-Fi, with notification access and the battery exemption on.
 
@@ -327,12 +327,17 @@ CPH2603, Android 15, debug builds of both apps, normal Wi-Fi, with notification 
 |---|---|
 | Installing both apps over the old ones | The Mac connected by itself, and all five background services run |
 | WhatsApp, Gmail, SMS and Calendar: banners, replies, Clear, clearing on the phone | The user reports that everything works, about 2 minutes after the installation. No single results were given |
+| 24 hours, from 15:26 to 15:26. Every 5 seconds, a script noted whether Orbynx had a connection | The Mac's lid was closed for about 22 hours of it, so this was no day of normal use |
+| Drops with the lid open, on the same Wi-Fi (3) | Each time, the Mac itself had lost its Wi-Fi ("No network route" in the system's log). Orbynx connected again by itself, after 41, 5 and 20 seconds |
+| The phone's app overnight | It answered on the same port from 15:26 to 05:17, so it was never restarted. In the morning, the Mac was connected 3 seconds after it had joined the Wi-Fi |
+| On another network | The Mac moved to a hotspot at 05:20. No phone announced itself there, also not at 15:30 |
 
 **Still open:**
 - Whether the text of a real one-time code is shown or hidden: the user did not say.
 - A message while the screen is off and the phone is not charging. The phone was charging all the time, and its screen had been off for 16 seconds.
 - Banners that go when Orbynx quits. Orbynx had not been restarted since the installation.
-- A whole day, with a sleeping Mac.
+- Whether that hotspot was the phone's own. If so, and Orbynx ran on it, the announcement after a hotspot restart still fails.
+- A day of normal use. While the Mac sleeps, no banners can come. What came meanwhile should arrive after it wakes: nobody has checked that yet.
 
 ## 9. Tests
 
