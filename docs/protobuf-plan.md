@@ -1,6 +1,6 @@
 # Plan: Protocol Buffers for the messages
 
-For `orbynx-mac` and `orbynx-android`. Written 2026-12-25. The user approved the decisions in section 3 on the same day. Step 1 is done: section 6 has the results. The apps still send JSON.
+For `orbynx-mac` and `orbynx-android`. Written 2026-12-25. The user approved the decisions in section 3 on the same day. Steps 1 to 4 are done: section 6 has the results. Steps 2 to 4 are on the branch `protobuf` of each repository, and no real device has run them yet.
 
 ## 1. Result
 
@@ -159,6 +159,21 @@ Each step ends with its tests. Steps 3 and 4 are on a branch in each repository 
 - Both apps encode the two messages to the bytes that `protoc --encode` makes, read them back, and refuse a JSON `hello`: `ProtocolTests` on the Mac, `ProtocolTest` on Android.
 - R8: a copy of the Android app that uses the messages built as a release. The names of all fields that the runtime looks up are still in it. It was not run on a phone.
 - Android Studio and Xcode need to load the projects again after the rename.
+
+**Step 2, 2026-12-25:**
+
+- All 47 messages are in `orbynx-shared/proto/orbynx/v1`, with their rules as comments. Those files count now, not the draft in the appendix.
+- `cargo proto` also makes 81 test vectors with `protoc`. Both apps have a copy.
+- One name differs from the draft: `clear_notifications` became `dismiss_notifications`. Generated Swift has a method `clear…` for every optional field, so it would have been called `clearNotifications_p`.
+
+**Step 3, 2026-12-25:** the Mac uses the generated types, and nothing encodes JSON any more. All 431 tests pass. In one run before that, `picturesAreAskedForOnce` failed. It expects a picture to stay in an `NSCache`, which macOS may empty at any time.
+
+**Step 4, 2026-12-25:**
+
+- The phone uses them too, and `kotlinx-serialization-json` is gone. All 205 unit tests pass.
+- `revision` is a hash over the fields. A test compares it with a value that was calculated without the app.
+- Protobuf is smaller, so 200 of the longest file names fit in one page now, unless their types are long too.
+- The device tests only compile. The release build works, and the names of the fields that the runtime looks up are in it. Neither ran on a phone.
 
 ## Appendix: the draft of the contract
 

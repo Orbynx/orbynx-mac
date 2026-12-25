@@ -122,7 +122,9 @@ How the Mac behaves today:
 
 ### 4.4 Secure channel
 
-The Noise session replaces the HKDF pairing secret of earlier versions. The protocol (`Noise_XK_25519_ChaChaPoly_BLAKE2s`), the message types and their order are in `../orbynx-mac/AGENTS.md`, under "Contract Android must match (secure channel)" and "Exchange invariants". Here, `SecureChannel`, `PeerMessage` and `PairingService` implement them. Keep the vectors in `PeerMessageTest` equal to the Mac's `PeerMessageTests`.
+The Noise session replaces the HKDF pairing secret of earlier versions. The protocol (`Noise_XK_25519_ChaChaPoly_BLAKE2s`), the message types and their order are in `../orbynx-mac/AGENTS.md`, under "Contract Android must match (secure channel)" and "Exchange invariants". Here, `SecureChannel`, `PeerMessage` and `PairingService` implement them. `../orbynx-shared/proto/orbynx/v1` defines every message and its limits, and `cargo proto` generates the types for both apps. `PeerMessageVectors` in the tests is a copy of `../orbynx-shared/vectors/messages.hex`, which `protoc` makes: copy it again after a change.
+
+A missing field reads as 0, `""` or unspecified, never as an error. So check what must be there (`hasPage()`, `isValid`).
 
 Types `01` to `06` are for pairing, `10` to `38` for a session with a linked Mac. Each group is refused in the other place.
 
@@ -132,10 +134,10 @@ A session with a linked Mac (`MacSessions`):
 - The Mac sends `ping` every 10 seconds and the phone answers `pong`. Each side ends the session after 25 seconds without a message.
 - The Mac sends `subscribe` with topics. The phone sends the current `battery` or `screenTime` at once and again whenever it changes. It publishes nothing before that, and ignores unknown topics.
 - The Mac sends `listFiles` with an id, a path and a `PageRequest` (`limit`, `cursor`). The phone answers each with `files`, which has a `Page` (`items`, `next`, `total`), or `filesFailed`. The rules are in the Mac's AGENTS.md, under "Files".
-- The Mac sends `downloadFile` with an id, a path and an offset. The phone answers with `fileStart`, `fileData` until the file is complete, and `fileEnd`, or at any point with `downloadFailed`. `cancelDownload` stops it without an answer. The rules are in the same place. A request with `urgent` has a line of its own, next to the other files. `fileData` has no JSON: `1C`, the id (4 bytes, big-endian), then the bytes. Vector: `1c 01 02 03 05 68 65 6c 6c 6f` is `hello` for id `0x01020305`.
+- The Mac sends `downloadFile` with an id, a path and an offset. The phone answers with `fileStart`, `fileData` until the file is complete, and `fileEnd`, or at any point with `downloadFailed`. `cancelDownload` stops it without an answer. The rules are in the same place. A request with `urgent` has a line of its own, next to the other files. One `fileData` has at most 65,500 bytes.
 - The Mac sends `listAlbums` with an id and a `PageRequest`. The phone answers with `albums` or `filesFailed`. The rules are in the same place, under "Albums".
-- The Mac sends `listPhotos` with an id, a `PageRequest` and the id of an album. The phone answers with `photos` or `filesFailed`. It sends `loadThumbnail`, answered with one `thumbnail`: `2C`, the id (4 bytes, big-endian), then a JPEG or nothing. The rules are in the same place, under "Photos".
-- With the topic `notifications`, the phone sends `notificationSync`, then `notificationPosted` and `notificationsRemoved` for what changed. The Mac sends `clearNotifications`, `pressNotification` and `snoozeNotification`, each answered with one `notificationResult`, and `loadImage`, answered with `image`. The rules are in the Mac's AGENTS.md, under "Notifications".
+- The Mac sends `listPhotos` with an id, a `PageRequest` and the id of an album. The phone answers with `photos` or `filesFailed`. It sends `loadThumbnail`, answered with one `thumbnail`: a JPEG of at most 65,500 bytes, or nothing. The rules are in the same place, under "Photos".
+- With the topic `notifications`, the phone sends `notificationSync`, then `notificationPosted` and `notificationsRemoved` for what changed. The Mac sends `dismissNotifications`, `pressNotification` and `snoozeNotification`, each answered with one `notificationResult`, and `loadImage`, answered with `image`. The rules are in the Mac's AGENTS.md, under "Notifications".
 - With the topic `texts`, the phone sends `textsChanged` at once and after each change. The Mac then sends `listConversations`, `listTexts` and `listContacts`, each answered with its list or `filesFailed`, `sendText`, answered with one `textResult`, and `markRead`, which has no answer. The rules are in the same place, under "Texts". "Text" is an SMS here, because "message" already means a `PeerMessage`.
 - `notLinked` may also come later, when a user removes the other device. The receiver keeps its entry until its own user removes it.
 
@@ -151,7 +153,7 @@ A session with a linked Mac (`MacSessions`):
 | Operating system | e.g. `Android 16`. Same rule. |
 | Kind | Exactly `phone` or `tablet`. |
 
-They travel as JSON in the `<device>` object of §4.4.
+They travel in a `DeviceDescription` (§4.4).
 
 ### 4.6 Announcing the phone
 
@@ -168,10 +170,10 @@ They travel as JSON in the `<device>` object of §4.4.
 - `minSdk` 33, `compileSdk` and `targetSdk` 37, Java 11 bytecode.
 - Android Gradle Plugin 9.5.3, Gradle 9.6.0. Versions live in `gradle/libs.versions.toml`.
 - AGP 9 compiles Kotlin itself, so do not add the `org.jetbrains.kotlin.android` plugin.
-- Compose, coroutines, Room (with KSP), CameraX, ML Kit barcode scanning and `kotlinx-serialization-json`.
+- Compose, coroutines, Room (with KSP), CameraX and ML Kit barcode scanning.
 - `../orbynx-shared` (`orbynx-noise` until 2026-12-25) has what both apps share. Run `cargo android` and `cargo proto` there first.
 - Noise comes from the module `:orbynx-noise` in `../orbynx-shared/packages/android`. Its native library loads only on a device, so JVM tests use a fake `MessageChannel`.
-- The module `:orbynx-protocol` has message types generated with Protocol Buffers. Only `ProtocolTest` uses it so far: `../orbynx-mac/docs/protobuf-plan.md`.
+- The messages come from the module `:orbynx-protocol` in `../orbynx-shared/packages/android-protocol`: Protocol Buffers, with the Lite runtime. It has the R8 rule that they need.
 - The Kotlin version is set in the root `build.gradle.kts` and must match the Compose compiler plugin.
 - Compose BOM 2026.11 and later needs the Android 37.1 platform. The project uses 37.0, so it stays on 2026.09.00 until `compileSdk` is raised.
 
@@ -208,9 +210,10 @@ app/src/main/java/com/orbynx/orbynx_android/
   photos/         PhonePhotos, AlbumKey, MediaStorePhotos
   notifications/  PhoneNotifications, NotificationReader, PhoneNotificationListener
   messages/       PhoneTexts (with ReadMarks), PhoneNumbers, SystemTexts, TextSender
-  communication/  SecureChannel, PeerMessage, PhoneReports, Page, FileMessages, PhotoMessages, NotificationMessages, TextMessages
+  communication/  SecureChannel, PeerMessage, Page, and the limits and checks: DeviceMessages, ReportMessages, FileMessages, PhotoMessages, NotificationMessages, TextMessages
   shared/         TCPConnection, MessageFrame, NetworkError, LocalNetwork, PrintableText, theme, common UI
 app/src/test/          unit tests, same folders
+app/src/sharedTest/    TestMessages: short ways to make messages, for both kinds of tests
 app/src/androidTest/   tests that need a device (Keystore, X25519, Room, Noise, mDNS, foreground services)
 ```
 
@@ -290,7 +293,7 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - Saving the Mac and sending `PairStored` belong together: leaving the screen does not stop it in between.
   - `Linked` means that the Mac hung up normally after `PairStored`. Any other ending is `NotFinished`: this phone has the Mac, the Mac may not have this phone, and a new code repairs it.
 - `SecureChannel` (behind `MessageChannel`): the Noise handshake, `initiate` for pairing and `respond` for a session, then `send` and `receive` a `PeerMessage` on a `TCPConnection`. Any error closes it, and so does cancelling a call: Noise can't continue after a lost message. A finished handshake proves the Mac's key, it does not make the Mac trusted.
-- `PeerMessage`: the messages and their encoding. `DeviceDescription` is untrusted: decoding checks only its shape.
+- `PeerMessage`: `decodePeerMessage`. The types are generated. Decoding checks only the shape, so a `DeviceDescription` is untrusted until `isValid`. Never log a message: `toString` has everything in it.
 - `TCPConnection`: frames over a socket that either side opened. Cancelling or timing out closes it. Reads are not buffered, so nothing can be read after a close.
 - `DeviceStorageManager`: the only code that uses the database. `devices` are the Macs approved on both devices, with their pinned key (table `trusted_macs`). `checkCanTrust`, `trust`, `find`, `describe`, `revoke`. `describe` updates the name, model and system, and never adds a Mac. A known id with another key throws `IdentityChanged`, and a known key under another id throws `IdentityInUse`. The check and the write are one transaction. Linking again with the same id and key updates only the name, model and system. Only `PairingService` calls `trust`.
 - `BackgroundService`: the interface for work that goes on when the app is closed, with one function, `run()`. `PresenceService` keeps the phone online (`PhoneAnnouncer.run`, which also answers the heartbeat), `ReportService` sends the battery and screen time (`MacSessions.publish(publishers)`), `FileService` answers requests for folders (`MacSessions.answerFiles`), `PhotoService` those for albums and photos (`MacSessions.answerPhotos`), and `TransferService` sends the files that Macs download (`MacSessions.sendFiles`) and keeps the phone awake meanwhile. `NotificationService` sends the notifications and does what Macs ask with them (`MacSessions.answerNotifications`). `TextService` tells Macs when the texts changed, lists them and sends new ones (`MacSessions.answerTexts`).
@@ -386,7 +389,8 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **Paging of photos, checked on 2026-12-25** with that phone's own index, read with adb, in the app's code on the Mac: 33 pages had all 6,520 photos once, 1,267 of them in the same second as another, and the largest page had 38 KB. It also showed 334 photos with a date before 1970, which came last until then.
 **Messages on a real phone, seen in a screenshot from the user on 2026-12-25** (CPH2603, Android 15, debug build): the permissions, the conversations with contact names and unread counts, an open conversation, and a sent text.
 **Messages, checked on 2026-12-25 with unit tests:** the contract, sessions, conversations, search, contacts and sending with a made-up store, and what was read on a Mac. The code that talks to Android (`SystemTexts`, `TextSender`) has no tests.
-**Not tested yet:** messages on a phone beyond that: how fast a search is in many texts, the dialog for a new one, failures, long texts, two SIMs, what was read on a Mac after a restart of either app, and with the app closed or the screen off. Also albums on any phone: which ones the CPH2603 has, whether its gallery marks favorites in Android's index, and photos that are in no folder. Also scrolling through all photos on the real phone, and photos in a release build. Notifications on the real phone with the screen off and not charging, for a whole day, and real one-time codes. Also the new announcement after a hotspot restart on the real phone. Also downloads on a real phone, over Wi-Fi, with the screen off (OPPO's battery manager may still freeze the app, as above), and leaving the Wi-Fi in the middle. The dark palettes on a real phone, files on a real phone, the way to the "All files access" page, and taking the access back. Also the battery use of the background services, and whether a sleeping Wi-Fi chip misses the Mac's search; they do not start after the phone restarts, until the app is opened. Also battery and screen time in a release build on a real phone, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
+**Protocol Buffers, checked on 2026-12-25 with unit tests:** the 81 shared vectors, sessions, pairing and every feature. The device tests only compile, and the release build was only built.
+**Not tested yet:** anything with the new messages on a phone. Also messages on a phone beyond that: how fast a search is in many texts, the dialog for a new one, failures, long texts, two SIMs, what was read on a Mac after a restart of either app, and with the app closed or the screen off. Also albums on any phone: which ones the CPH2603 has, whether its gallery marks favorites in Android's index, and photos that are in no folder. Also scrolling through all photos on the real phone, and photos in a release build. Notifications on the real phone with the screen off and not charging, for a whole day, and real one-time codes. Also the new announcement after a hotspot restart on the real phone. Also downloads on a real phone, over Wi-Fi, with the screen off (OPPO's battery manager may still freeze the app, as above), and leaving the Wi-Fi in the middle. The dark palettes on a real phone, files on a real phone, the way to the "All files access" page, and taking the access back. Also the battery use of the background services, and whether a sleeping Wi-Fi chip misses the Mac's search; they do not start after the phone restarts, until the app is opened. Also battery and screen time in a release build on a real phone, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
 
 **Decisions**
 - **2026-12-25: Orbynx remembers by itself what was read on a Mac.** Asked for by the user. *Reason:* Android ignores changes to its texts from any app but the default SMS app. So that app still shows them as unread.
@@ -418,7 +422,7 @@ All were approved by the user on 2026-12-22. The reasons are in the Decisions Lo
 
 - **Noise configuration:** `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-shared` on both platforms.
 - **The Mac's long-term key is in the QR code**, as payload version 2.
-- **Message format:** 1 type byte followed by JSON. On Android, `kotlinx-serialization-json`.
+- **Message format:** Protocol Buffers, since 2026-12-25. Before that, it was 1 type byte followed by JSON, which the apps no longer read. Update both apps together.
 - **Session time:** valid only while `exp - now > 0`, with no tolerance. The Mac checks again just before it stores the phone.
 - **User confirmation:** both users confirm the same six digits.
 - **Linking again** is allowed for the same id and key. A changed key is refused.

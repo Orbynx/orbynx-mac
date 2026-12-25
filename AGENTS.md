@@ -253,7 +253,8 @@ scripts/install.sh     installs and opens both apps, or only one: the phone firs
 ```
 
 - Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing, Dashboard, Files, Photos, Notifications and Messages may use Devices, but Devices uses none of them. Photos may use Files too, for downloads.
-- What a phone sends is a message, so its type goes in `Communication/Messages`, not in the feature that shows it.
+- What a phone sends is a message, so its type is defined in `../orbynx-shared/proto`, and its checks go in `Communication/Messages`, not in the feature that shows it.
+- Generated types print everything in them. Never log one.
 - "Text" is an SMS in code, because "message" already means a `PeerMessage`.
 - The default actor isolation is MainActor. Domain and crypto types are marked `nonisolated` and `Sendable`.
 - Errors use typed `throws(...)`, with one error enum per layer. Every error enum conforms to `LocalizedError`.
@@ -288,9 +289,9 @@ Sessions after pairing are in Devices (`DeviceSession`). The trusted-device stor
 | File | Responsibility |
 |---|---|
 | `SecureChannel.swift` | An authenticated, encrypted connection: the Noise handshake and session on a `TCPConnection`. `respond` (Mac) or `initiate`, then `send` and `receive` a `PeerMessage`. Also `SecureChannelError`. |
-| `Messages/PeerMessage.swift` | The messages inside a `SecureChannel` (shared contract below). |
-| `Messages/DeviceDescription.swift` | What a device says about itself. |
-| `Messages/ReportTopic.swift` | What a Mac can subscribe to. |
+| `Messages/PeerMessage.swift` | Encodes and decodes the messages inside a `SecureChannel` (shared contract below). The types come from `OrbynxProtocol`. The other files here only extend them. |
+| `Messages/DeviceMessages.swift` | What a device says about itself, and the pairing request. |
+| `Messages/Subscribe.swift` | What a Mac can subscribe to. |
 | `Messages/BatteryStatus.swift` | A phone's battery, and its validation. |
 | `Messages/ScreenTime.swift` | A phone's screen time, and its validation. |
 | `Messages/Page.swift` | `PageRequest` and `Page<Item>`: how a long list is asked for and sent in parts. For every feature that lists something. |
@@ -318,66 +319,67 @@ frame = length (2 bytes, unsigned big-endian) || payload (length bytes)
 Contract Android must match (secure channel):
 
 - Protocol: `Noise_XK_25519_ChaChaPoly_BLAKE2s`, from `../orbynx-shared` on both platforms. The phone is the initiator and knows the Mac's long-term key in advance. Each Noise message is one TCP frame.
-- After the three handshake messages, each frame is one encrypted `PeerMessage`: type (1 byte) || JSON body. Only `fileData` and `thumbnail` have bytes instead of JSON.
+- After the three handshake messages, each frame is one encrypted `PeerMessage`, a Protocol Buffers message with exactly one of the fields below.
+- `../orbynx-shared/proto/orbynx/v1` defines every message, with its limits. Change it there, run `cargo proto`, and update both apps together. The rules here say how the messages are used. The names are those of the Swift code. Never reuse a field number.
 
-| Type | Message | Direction | Body |
+| Field | Name | Direction | Type |
 |---|---|---|---|
-| `01` | `pairRequest` | phone → Mac | `{"sid": "<lowercase uuid>", "device": <device>}` |
-| `02` | `pairDetails` | Mac → phone | `<device>` |
+| `01` | `pairRequest` | phone → Mac | `PairRequest` |
+| `02` | `pairDetails` | Mac → phone | `DeviceDescription` |
 | `03` | `pairConfirm` | phone → Mac | none |
 | `04` | `pairAccept` | Mac → phone | none |
 | `05` | `pairStored` | phone → Mac | none |
-| `06` | `pairReject` | either way | `{"reason": "declined" \| "expired" \| "refused"}` |
-| `10` | `hello` | both, once | `<device>` |
+| `06` | `pairReject` | either way | `PairReject` |
+| `10` | `hello` | both, once | `DeviceDescription` |
 | `11` | `ping` | Mac → phone | none |
 | `12` | `pong` | phone → Mac | none |
 | `13` | `notLinked` | either way | none |
-| `14` | `subscribe` | Mac → phone | `{"topics": ["battery", "screenTime"]}` |
-| `15` | `battery` | phone → Mac | `{"level", "state", "source"}` |
-| `16` | `screenTime` | phone → Mac | `{"access", "days": [{"date", "seconds", "hours", "apps": [{"id", "name", "seconds"}]}]}` |
-| `17` | `listFiles` | Mac → phone | `{"id", "path", "page": {"limit", "cursor"}}` |
-| `18` | `files` | phone → Mac | `{"id", "page": {"items": [<entry>], "next", "total"}}` |
-| `19` | `filesFailed` | phone → Mac | `{"id", "reason"}` |
-| `1A` | `downloadFile` | Mac → phone | `{"id", "path", "offset", "urgent"}` |
-| `1B` | `fileStart` | phone → Mac | `{"id", "size", "modified"}` |
-| `1C` | `fileData` | phone → Mac | id (4 bytes, big-endian) \|\| 1 to 65,514 bytes of the file |
-| `1D` | `fileEnd` | phone → Mac | `{"id"}` |
-| `1E` | `downloadFailed` | phone → Mac | `{"id", "reason"}` |
-| `1F` | `cancelDownload` | Mac → phone | `{"id"}` |
-| `20` | `notificationSync` | phone → Mac | `{"access", "ids"}` |
-| `21` | `notificationPosted` | phone → Mac | `<notification>` |
-| `22` | `notificationsRemoved` | phone → Mac | `{"ids"}` |
-| `23` | `clearNotifications` | Mac → phone | `{"request", "ids"}` |
-| `24` | `pressNotification` | Mac → phone | `{"request", "id", "revision", "action", "text"}` |
-| `25` | `snoozeNotification` | Mac → phone | `{"request", "id", "minutes"}` |
-| `26` | `notificationResult` | phone → Mac | `{"request", "failure"}` |
-| `27` | `loadImage` | Mac → phone | `{"id"}` |
-| `28` | `image` | phone → Mac | `{"id", "png"}` |
-| `29` | `listPhotos` | Mac → phone | `{"id", "page": {"limit", "cursor"}, "album"}` |
-| `2A` | `photos` | phone → Mac | `{"id", "page": {"items": [<photo>], "next", "total"}}` |
-| `2B` | `loadThumbnail` | Mac → phone | `{"id", "photo"}` |
-| `2C` | `thumbnail` | phone → Mac | id (4 bytes, big-endian) \|\| 0 to 65,514 bytes of JPEG |
-| `2D` | `listAlbums` | Mac → phone | `{"id", "page": {"limit", "cursor"}}` |
-| `2E` | `albums` | phone → Mac | `{"id", "page": {"items": [<album>], "next", "total"}}` |
-| `2F` | `listConversations` | Mac → phone | `{"id", "page": {"limit", "cursor"}, "query"}` |
-| `30` | `conversations` | phone → Mac | `{"id", "page": {"items": [<conversation>], "next", "total"}}` |
-| `31` | `listTexts` | Mac → phone | `{"id", "conversation", "page": {"limit", "cursor"}}` |
-| `32` | `texts` | phone → Mac | `{"id", "page": {"items": [<text>], "next", "total"}}` |
-| `33` | `listContacts` | Mac → phone | `{"id", "page": {"limit", "cursor"}, "query"}` |
-| `34` | `contacts` | phone → Mac | `{"id", "page": {"items": [{"name", "number", "type"}], "next", "total"}}` |
-| `35` | `sendText` | Mac → phone | `{"request", "to", "text"}` |
-| `36` | `textResult` | phone → Mac | `{"request", "conversation", "failure"}` |
-| `37` | `textsChanged` | phone → Mac | `{"access"}` |
-| `38` | `markRead` | Mac → phone | `{"conversation", "text"}` |
+| `14` | `subscribe` | Mac → phone | `Subscribe` |
+| `15` | `battery` | phone → Mac | `BatteryStatus` |
+| `16` | `screenTime` | phone → Mac | `ScreenTime` |
+| `17` | `listFiles` | Mac → phone | `FileListRequest` |
+| `18` | `files` | phone → Mac | `FileList` |
+| `19` | `filesFailed` | phone → Mac | `FileListFailure` |
+| `1A` | `downloadFile` | Mac → phone | `FileDownloadRequest` |
+| `1B` | `fileStart` | phone → Mac | `FileStart` |
+| `1C` | `fileData` | phone → Mac | `FileData` |
+| `1D` | `fileEnd` | phone → Mac | `FileEnd` |
+| `1E` | `downloadFailed` | phone → Mac | `FileDownloadFailure` |
+| `1F` | `cancelDownload` | Mac → phone | `CancelDownload` |
+| `20` | `notificationSync` | phone → Mac | `NotificationSync` |
+| `21` | `notificationPosted` | phone → Mac | `PhoneNotification` |
+| `22` | `notificationsRemoved` | phone → Mac | `NotificationsRemoved` |
+| `23` | `dismissNotifications` | Mac → phone | `DismissNotifications` |
+| `24` | `pressNotification` | Mac → phone | `PressNotification` |
+| `25` | `snoozeNotification` | Mac → phone | `SnoozeNotification` |
+| `26` | `notificationResult` | phone → Mac | `NotificationResult` |
+| `27` | `loadImage` | Mac → phone | `ImageRequest` |
+| `28` | `image` | phone → Mac | `NotificationImage` |
+| `29` | `listPhotos` | Mac → phone | `PhotoListRequest` |
+| `2A` | `photos` | phone → Mac | `PhotoList` |
+| `2B` | `loadThumbnail` | Mac → phone | `ThumbnailRequest` |
+| `2C` | `thumbnail` | phone → Mac | `Thumbnail` |
+| `2D` | `listAlbums` | Mac → phone | `AlbumListRequest` |
+| `2E` | `albums` | phone → Mac | `AlbumList` |
+| `2F` | `listConversations` | Mac → phone | `ConversationListRequest` |
+| `30` | `conversations` | phone → Mac | `ConversationList` |
+| `31` | `listTexts` | Mac → phone | `TextListRequest` |
+| `32` | `texts` | phone → Mac | `TextList` |
+| `33` | `listContacts` | Mac → phone | `ContactListRequest` |
+| `34` | `contacts` | phone → Mac | `ContactList` |
+| `35` | `sendText` | Mac → phone | `SendTextRequest` |
+| `36` | `textResult` | phone → Mac | `SendTextResult` |
+| `37` | `textsChanged` | phone → Mac | `TextsChange` |
+| `38` | `markRead` | Mac → phone | `MarkReadRequest` |
 
-- `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
+- A missing field reads as 0, `""`, `false` or unspecified, never as an error. So every `isValid` refuses those that have no meaning, such as a device without its kind, and the phone refuses a request for a page without `page`.
 - `subscribe`: the phone sends the current value of each topic at once, and again whenever it changes. A new `subscribe` replaces the last one, so sending it again refreshes. Unknown topics are ignored. The phone publishes nothing before it.
 - `battery`: `level` is 0 to 100. `state` is `charging`, `discharging`, `full`, `notCharging` or `unknown`. `source` is `ac`, `usb`, `wireless` or `dock`, and missing when nothing is plugged in. The Mac reads an unknown state as `unknown` and an unknown source as none.
 - `screenTime`: without the phone user's permission, `access` is false and `days` is empty. Otherwise at most 7 days, oldest first, the last one today. `date` is `YYYY-MM-DD` in the phone's time zone, `hours` has 24 values of 0 to 7200 seconds, `seconds` is at most 25 hours. At most 12 apps, longest first; `id` is the package name (1 to 255 bytes), and `name` has 1 to 40 characters and no control characters.
 - Files: the phone answers each `listFiles` with one `files` or `filesFailed` that has the same `id`.
   - `path` is relative to the top of the phone's shared storage, with `/` between the exact names. Empty for the top. The phone refuses `.`, `..` and empty parts as `notFound`.
   - `limit` is 1 to 200. `cursor` is missing for the first page, and otherwise the `next` of the page before, unchanged. Only the phone knows what it means. A page can have fewer items than `limit` and still have a `next`. `next` is missing on the last page. `total` counts the whole folder.
-  - `<entry>` is `{"name", "kind", "modified", "size", "type", "items"}`. `kind` is `folder` or `file`, and `modified` is in Unix seconds. Files have `size` in bytes, and `type` (MIME) if it is known. Folders have `items`, how many entries they have, if they can be read. Folders come first, then files, both by name. Hidden files are left out.
+  - In a `FileEntry`, `kind` is `folder` or `file`, and `modified` is in Unix seconds. Files have `size` in bytes, and `type` (MIME) if it is known. Folders have `items`, how many entries they have, if they can be read. Folders come first, then files, both by name. Hidden files are left out.
   - `reason` is `noAccess` (the phone's user has not allowed it), `notFound` or `unreadable`. The Mac reads an unknown reason as `unreadable`.
 - Downloads: the phone answers each `downloadFile` with `fileStart`, `fileData` until the file is complete, and `fileEnd`. At any point, `downloadFailed` can come instead of the rest.
   - `path` follows the rules of `listFiles`, but names a file. `offset` is how many bytes the Mac has already, and 0 for a new download. `fileStart` always has the size of the whole file, and `modified` in Unix seconds. The bytes from `offset` to `size` follow, without gaps.
@@ -385,22 +387,21 @@ Contract Android must match (secure channel):
   - The Mac continues a file only if `size` and `modified` are the same as before. Otherwise it cancels and starts over from 0.
   - `cancelDownload` has no answer. Parts that were on their way still arrive, and the Mac ignores them. The phone ignores a cancel for a file that is over.
   - `reason` is `noAccess`, `notFound`, `unreadable`, or `changed`: the file changed while it was sent, or is shorter than `offset`. The Mac reads an unknown reason as `unreadable`.
-  - Golden vector: `1c 01 02 03 05 68 65 6c 6c 6f` is `hello` for id `0x01020305`.
+  - One `fileData` has 1 to 65,500 bytes. The envelope takes the rest of the frame.
 - Albums: the phone answers each `listAlbums` with one `albums` or `filesFailed` that has the same `id`. `listFiles`, `listPhotos` and `listAlbums` count their ids together. Pages work as for files.
-  - `<album>` is `{"id", "name", "kind", "count", "cover"}`. `id` has 1 to 4096 bytes, and only the phone knows what it means. `name` follows the rules of a file name. `kind` is `recents` (all photos), `camera`, `favorites`, `screenshots` or `folder`. The Mac reads an unknown kind as `folder`. `cover` is the newest `<photo>`, and missing if there is none.
+  - In a `PhotoAlbum`, `id` has 1 to 4096 bytes, and only the phone knows what it means. `name` follows the rules of a file name. `kind` is `recents` (all photos), `camera`, `favorites`, `screenshots` or `folder`. The Mac reads an unknown kind as `folder`. `cover` is the newest `Photo`, and missing if there is none.
   - The phone decides which albums there are, what is in them and their order. A photo can be in several.
   - A phone app that doesn't know `listAlbums` ends the session when it is asked, so update the phone first.
 - Photos: the phone answers each `listPhotos` with one `photos` or `filesFailed` that has the same `id`.
   - `album` is the `id` of an album, or missing for all photos. An album that is gone has no photos, which is not a failure. The newest photo comes first. Pages work as for files.
-  - `<photo>` is `{"id", "path", "taken", "size", "type", "width", "height"}`. `id` has 1 to 64 bytes, and only the phone knows what it means. `path` follows the rules of `listFiles`, has at most 4096 bytes, and names a file: the whole photo is a normal `downloadFile`. `taken` is in Unix seconds, from 0 to 253402300799. `width` and `height` are 1 to 100,000 pixels, as the photo is shown. `type`, `width` and `height` can be missing.
-  - The phone answers each `loadThumbnail` with one `thumbnail`, in any order. It is about 480 pixels long, at most 1024, and empty if there is none.
+  - In a `Photo`, `id` has 1 to 64 bytes, and only the phone knows what it means. `path` follows the rules of `listFiles`, has at most 4096 bytes, and names a file: the whole photo is a normal `downloadFile`. `taken` is in Unix seconds, from 0 to 253402300799. `width` and `height` are 1 to 100,000 pixels, as the photo is shown. `type`, `width` and `height` can be missing.
+  - The phone answers each `loadThumbnail` with one `thumbnail`, in any order. It is about 480 pixels long, at most 1024, at most 65,500 bytes, and empty if there is none.
   - The Mac may have 16 open requests for thumbnails. One more ends the session.
-  - Golden vector: `2c 01 02 03 05 68 65 6c 6c 6f` is `hello` for id `0x01020305`.
-- Notifications: `docs/notifications-plan.md` §4 has the shape of `<notification>`, its limits and the reasons.
+- Notifications: `docs/notifications-plan.md` §4 has the limits of a `PhoneNotification` and the reasons.
   - They come with the topic `notifications`. The Mac sends `23` to `25` and `27` only after a `notificationSync`: a phone app that doesn't know them would end the session.
   - `notificationSync` replaces the list, and is followed by a `notificationPosted` for each id. After that, the phone sends only differences, and each notification at most once per second.
-  - The notification `id` is 32 hex characters of a hash of Android's key. `revision` is 16 hex characters of a hash of everything else except `alerts`. `actions[].id` is the action's position in the notification. The Mac doesn't show an action of an unknown `kind`.
-  - Images are PNG in Base64, at most 128 × 128 and 40,000 bytes. Their id is a hash of the content. `png` is missing if the phone has it no more.
+  - The notification `id` is 32 hex characters of a hash of Android's key. `revision` is 16 hex characters of a hash of everything else except `alerts`, which the phone makes from the fields and not from the encoded message. `actions[].id` is the action's position in the notification. The Mac doesn't show an action of an unknown `kind`.
+  - Images are PNG, at most 128 × 128 and 40,000 bytes. Their id is a hash of the content. `png` is missing if the phone has it no more.
   - The phone answers each command once. `failure` is `noAccess`, `gone`, `changed`, `locked` or `failed`, and missing if it worked. An unknown one reads as `failed`. "Worked" means that the app on the phone has it, not that a message was delivered.
   - A changed notification gives `changed`, so that nobody presses a button they did not see. A reply still goes through if the conversation is the same.
   - The Mac may have 16 open requests, commands and images together. One more ends the session, and so does a command outside the contract.
@@ -408,8 +409,8 @@ Contract Android must match (secure channel):
   - They come with the topic `texts`. The phone sends `textsChanged` at once, and again after each change, at most every 500 ms. The Mac sends `2F`, `31`, `33`, `35` and `38` only after it: a phone app that doesn't know them would end the session.
   - The phone answers each `listConversations`, `listTexts` and `listContacts` with its list or `filesFailed`, with the same `id`. The ids are counted together with those of files, photos and albums. Pages work as for files. The newest conversation and text come first, contacts come by name. A conversation that is gone has no texts, which is not a failure.
   - `query` (optional, 1 to 100 characters) finds names, numbers and, for conversations, texts.
-  - `<conversation>` is `{"id", "recipients": [{"number", "name"}], "text": <text>, "unread", "canReply"}`. It has 1 to 20 recipients. `text` is the newest one, in a search the newest that was found. `canReply` is false for several recipients and for senders without a number.
-  - `<text>` is `{"id", "text", "time", "mine", "state"}`. `time` is in Unix seconds, from 0 to 253402300799. `state` is `sending` or `failed`, and missing if it arrived or was sent. An unknown one reads as missing.
+  - A `Conversation` has 1 to 20 recipients. `text` is the newest one, in a search the newest that was found. `canReply` is false for several recipients and for senders without a number.
+  - In a `TextMessage`, `time` is in Unix seconds, from 0 to 253402300799. `state` is `sending` or `failed`, and missing if it arrived or was sent. An unknown one reads as missing.
   - Ids have 1 to 64 bytes, and only the phone knows what they mean. Names, numbers and types have 1 to 100 characters, a text at most 4,000. All counts are Unicode scalars.
   - `to` is 3 to 20 digits, which can start with `+`. A text to send has 1 to 1,600 characters and is not blank.
   - The phone sends one text after the other. `failure` is `noAccess`, `noService`, `failed` or `unconfirmed`, and missing if the mobile network took it, which doesn't mean that it arrived. An unknown one reads as `failed`. `conversation` is missing if the phone doesn't know it.
@@ -418,7 +419,8 @@ Contract Android must match (secure channel):
   - `markRead` came after the other messages for texts. A phone app that doesn't know it ends the session when an unread conversation is opened, so update the phone first.
   - The Mac may have 16 open `sendText`. One more, or one outside the contract, ends the session.
 - `01` to `06` are for pairing, `10` to `38` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
-- Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
+- Unknown fields inside a message are ignored, and an unknown reason of `pairReject` reads as `refused`. A malformed `PeerMessage`, or one without a field that the receiver knows, closes the connection.
+- `protoc` makes the vectors (`../orbynx-shared/vectors`), so that neither app checks itself. Both have a copy: `PeerMessageVectors`.
 
 Secure channel invariants:
 - A finished handshake proves which key the peer holds. It does not make that key trusted: the caller checks `remotePublicKey`.
@@ -571,7 +573,7 @@ Connection invariants:
 - Tests use `FakePhone`, which answers with the real Noise library over loopback.
 
 Report invariants:
-- `DeviceConnections` subscribes to every `ReportTopic` when a session opens. The phone then publishes by itself.
+- `DeviceConnections` subscribes to `Subscribe.allTopics` when a session opens. The phone then publishes by itself.
 - Reports are validated (`isValid`) before they reach the UI. An invalid one ends the session.
 - Reports stay in memory only, also after the phone left, and `unlink` forgets them. Never save or log them: screen time is private.
 
@@ -823,7 +825,7 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-21: Trusted devices are stored with SwiftData, local only.** One `TrustedDevice` model behind `TrustedDeviceStore`; no CloudKit. *Rationale:* SwiftData is Apple's built-in persistence for SwiftUI apps and needs no dependency. The store only holds public data (no private keys), so an app-container file is acceptable under §11. Trust must not leave the device or depend on a cloud service (§7). This is a macOS storage choice and is not part of the cross-platform contract; Android picks its own storage.
 - **2026-12-21: The device-to-device transport is TCP over Apple's Network framework, with 2-byte big-endian length-prefixed frames.** The Mac listens with `NWListener` and talks over `NWConnection`. Android connects with a plain TCP socket. Frame format in "Communication" above. *Rationale:* TCP over the local network needs no cloud service (§7), and Android's standard socket API reads and writes it directly. Network framework is Apple's supported networking API, and needs no dependency. A 2-byte length is the framing the Noise specification suggests for stream transports and matches Noise's 65535-byte message limit, so Noise messages can travel in these frames unchanged. Framing is part of the cross-platform contract: changes ship on macOS and Android together.
 - **2026-12-22: Secure sessions use `Noise_XK_25519_ChaChaPoly_BLAKE2s` from `orbynx-noise`.** `orbynx-noise` is our Rust library on `snow`, exported to Swift and Kotlin with UniFFI. The app links its local Swift package, `../orbynx-shared/packages/apple` (`orbynx-noise` until 2026-12-25). *Rationale:* both apps run the same handshake code. In XK the phone knows the Mac's key before it connects, so it cannot be tricked into pairing with another computer.
-- **2026-12-22: Messages inside the secure channel are 1 type byte followed by JSON.** *Rationale:* fields can be added without breaking older versions, and both platforms have a maintained JSON library.
+- _Replaced on 2026-12-25 by Protocol Buffers._ **2026-12-22: Messages inside the secure channel are 1 type byte followed by JSON.** *Rationale:* fields can be added without breaking older versions, and both platforms have a maintained JSON library.
 - **2026-12-22: The QR code carries the Mac's long-term key, as payload version 2.** *Rationale:* Noise XK needs the Mac's key before connecting, and it proves which Mac the phone reached. Android reads version 2 since 2026-12-23.
 - **2026-12-22: A session is valid only while `expiry_time - current_time > 0`, with no tolerance.** `exp` is Unix time (UTC), so time zones don't matter. The Mac's clock decides, and is checked again just before storing.
 - **2026-12-22: The same phone may link again if its id and key are unchanged.** *Rationale:* it repairs a pairing that only one side still has. A changed key is still refused.
@@ -843,6 +845,6 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-24: Orbynx stays connected without its window**, with an icon in the menu bar. ⌘Q ends it. Decided by the user. *Rationale:* notifications that need an open window are of little use. It also keeps downloads going.
 - **2026-12-24: Six dark palettes next to the four light ones**, on both apps. Asked for by the user. The user picks one, and it sets the appearance of the window; the dark mode of macOS changes nothing.
 - **2026-12-24: Notifications travel in the open Noise session, and are never saved.** The seven decisions of the user, such as which ones are left out and Undo for Clear All, are in `docs/notifications-plan.md` §3. *Rationale:* they are private, and the session already encrypts and proves both devices.
-- **2026-12-25: The messages will move to Protocol Buffers**, defined once in `../orbynx-shared/proto`. Asked for by the user. Only the setup exists (`OrbynxProtocol`, used by `ProtocolTests`): the apps still send JSON. The steps are in `docs/protobuf-plan.md`.
+- **2026-12-25: The messages are Protocol Buffers**, defined once in `../orbynx-shared/proto`. Asked for by the user. *Rationale:* both apps get the same generated types, encoding and decoding. An app with JSON and one without can't talk to each other, so both are updated together. Not tried with real devices yet: `docs/protobuf-plan.md`.
 - **2026-12-25: `orbynx-noise` was renamed to `orbynx-shared`**, so that it can hold the messages too. Suggested by the user. The Rust library inside keeps its name, and so do the labels in its `verification.rs`: they are part of the protocol.
 - **2026-12-22: Both users confirm the same six-digit code.** *Rationale:* it exposes someone who photographed the QR code and connected first. The session records both approvals, and `complete` refuses to store without them.
