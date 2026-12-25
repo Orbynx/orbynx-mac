@@ -18,8 +18,10 @@ final class PhotoLibraryTests {
     private var content = picture(400, 300)
 
     /// Keeps the test alive: a request can end after it.
-    private lazy var library = PhotoLibrary(deviceId: "phone", source: PhotoSource(
-        list: { [self] _, page throws(FileListError) in
+    private lazy var source = PhotoSource(
+        albums: { _, _ throws(FileListError) in throw .notFound },
+        list: { [self] _, album, page throws(FileListError) in
+            #expect(album == "DCIM")
             requests.append(page)
             if let failure { throw failure }
             let start = page.cursor.flatMap { cursor in stored.firstIndex { $0.taken < Int64(cursor)! } } ?? 0
@@ -36,7 +38,9 @@ final class PhotoLibraryTests {
             try receiver.write(content.prefix(100))
             try receiver.write(content.dropFirst(100))
         }
-    ), pageSize: 10)
+    )
+    private lazy var pictures = PhotoPictures(deviceId: "phone", source: source)
+    private lazy var library = PhotoLibrary(album: "DCIM", deviceId: "phone", source: source, pictures: pictures, pageSize: 10)
 
     private nonisolated static func photo(_ id: Int, size: Int64 = 5) -> Photo {
         .init(id: "\(id)", path: "DCIM/\(id).jpg", taken: Int64(id) * 86_400 * 10, size: size)
@@ -164,15 +168,15 @@ final class PhotoLibraryTests {
 
     @Test func picturesAreAskedForOnce() async throws {
         let photo = Self.photo(1)
-        #expect(library.thumbnail(of: photo) == nil)
-        #expect(await library.loadThumbnail(of: photo)?.width == 40)
-        #expect(await library.loadThumbnail(of: photo) === library.thumbnail(of: photo))
+        #expect(pictures.thumbnail(of: photo) == nil)
+        #expect(await pictures.loadThumbnail(of: photo)?.width == 40)
+        #expect(await pictures.loadThumbnail(of: photo) === pictures.thumbnail(of: photo))
         #expect(thumbnailRequests == 1)
-        #expect(library.thumbnail(of: Self.photo(1, size: 6)) == nil, "it was edited")
+        #expect(pictures.thumbnail(of: Self.photo(1, size: 6)) == nil, "it was edited")
 
-        #expect(try await library.loadOriginal(of: photo).width == 400)
-        #expect(library.original(of: photo) != nil)
-        _ = try await library.loadOriginal(of: photo)
+        #expect(try await pictures.loadOriginal(of: photo).width == 400)
+        #expect(pictures.original(of: photo) != nil)
+        _ = try await pictures.loadOriginal(of: photo)
         #expect(fetched == ["DCIM/1.jpg"])
     }
 
@@ -181,7 +185,7 @@ final class PhotoLibraryTests {
         #expect(await PhotoDecoder.thumbnail(Self.picture(1025, 3)) == nil, "too large")
         #expect(await PhotoDecoder.thumbnail(Data("no picture".utf8)) == nil)
         content = Data(repeating: 1, count: 500)
-        await #expect(throws: FileTransferError.self) { try await library.loadOriginal(of: Self.photo(1)) }
+        await #expect(throws: FileTransferError.self) { try await pictures.loadOriginal(of: Self.photo(1)) }
         #expect(throws: FileTransferError.self) { try PhotoBuffer().start(.init(id: 1, size: PhotoBuffer.maxBytes + 1, modified: 1)) }
     }
 

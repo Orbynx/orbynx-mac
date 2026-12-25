@@ -53,3 +53,27 @@ extension Int {
     /// Such as "1 photo" or "1,204 photos".
     var photosText: String { self == 1 ? "1 photo" : "\(formatted()) photos" }
 }
+
+extension Int {
+    /// Such as "1 album" or "14 albums".
+    var albumsText: String { self == 1 ? "1 album" : "\(formatted()) albums" }
+}
+
+extension PhotoAlbum {
+    /// The folder of its newest photo, such as "Pictures/Trips". `nil` without one.
+    var location: String? {
+        cover.map { cover in cover.folders.map { FileEntry(name: $0, kind: .folder, modified: 0).displayName }.joined(separator: "/") }
+    }
+}
+
+extension PhotoAlbum.Kind {
+    var symbol: String {
+        switch self {
+        case .recents: "clock"
+        case .camera: "camera"
+        case .favorites: "heart"
+        case .screenshots: "camera.viewfinder"
+        case .folder: "photo.on.rectangle"
+        }
+    }
+}

@@ -35,10 +35,11 @@ final class PhotoViewerTests {
 
     @Test func arrowsMoveAndEscapeCloses() async throws {
         let photos = (1...3).reversed().map { Photo(id: "\($0)", path: "\($0).jpg", taken: Int64($0), size: 1) }
-        let library = PhotoLibrary(deviceId: "phone", source: PhotoSource(
-            list: { _, _ in .init(items: photos, total: 3) }, thumbnail: { _, _ in nil },
+        let source = PhotoSource(
+            albums: { _, _ in .init(items: [], total: 0) }, list: { _, _, _ in .init(items: photos, total: 3) }, thumbnail: { _, _ in nil },
             fetch: { _, _, _ throws(FileTransferError) in throw .notFound }
-        ))
+        )
+        let library = PhotoLibrary(album: "DCIM", deviceId: "phone", source: source, pictures: .init(deviceId: "phone", source: source))
         library.connected()
         try await eventually("loaded") { library.photos.count == 3 }
         let shown = Shown()

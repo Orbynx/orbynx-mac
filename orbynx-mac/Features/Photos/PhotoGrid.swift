@@ -1,47 +1,35 @@
 import AppKit
 import SwiftUI
 
-/// All photos by month, or why there are none.
+/// The photos of one album by month, or why there are none.
 struct PhotoGrid: View {
+    let album: PhotoAlbum
     let library: PhotoLibrary
     let deviceName: String
     let isConnected: Bool
     var onOpen: (Photo) -> Void
     @State private var position: ScrollPosition
 
-    init(library: PhotoLibrary, deviceName: String, isConnected: Bool, onOpen: @escaping (Photo) -> Void) {
-        (self.library, self.deviceName, self.isConnected, self.onOpen) = (library, deviceName, isConnected, onOpen)
+    init(album: PhotoAlbum, library: PhotoLibrary, deviceName: String, isConnected: Bool, onOpen: @escaping (Photo) -> Void) {
+        (self.album, self.library, self.deviceName, self.isConnected, self.onOpen) = (album, library, deviceName, isConnected, onOpen)
         _position = State(initialValue: ScrollPosition(y: library.scrollOffset))
     }
 
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 8)]
 
     var body: some View {
-        ZStack {
-            switch library.status {
-            case .loading:
-                ProgressView().controlSize(.large).transition(.opacity)
-            case .loaded where library.photos.isEmpty:
-                PageMessage(symbol: "photo", title: "No photos yet", detail: "Photos that you take or save on \(deviceName) appear here.")
-                    .transition(.opacity)
-            case .loaded:
-                photos.transition(.opacity)
-            case .waiting, .failed(.offline):
-                PageMessage(
-                    symbol: "wifi.slash", title: "\(deviceName) isn't connected",
-                    detail: "The photos appear once the phone connects. This Mac doesn't save them unless you download them."
-                )
-                .transition(.opacity)
-            case .failed(let error):
-                PageMessage(
-                    symbol: error == .noAccess ? "lock" : "exclamationmark.triangle", title: title(of: error), detail: detail(of: error),
-                    onTryAgain: library.reload
-                )
-                .transition(.opacity)
-            }
+        PhotoStatusView(status: library.status, deviceName: deviceName, onTryAgain: library.reload) {
+            if library.photos.isEmpty { empty } else { photos }
         }
-        .animation(.easeOut(duration: 0.22), value: library.status)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var empty: some View {
+        album.kind == .favorites
+            ? PageMessage(
+                symbol: "heart", title: "No favorites yet",
+                detail: "Photos that you mark as favorites on \(deviceName) appear here, if its gallery app shares them with Android."
+            )
+            : PageMessage(symbol: "photo", title: "No photos here", detail: "Photos in the album \(album.displayName) on \(deviceName) appear here.")
     }
 
     private var photos: some View {
@@ -93,22 +81,6 @@ struct PhotoGrid: View {
             .frame(height: 56)
         }
     }
-
-    private func title(of error: FileListError) -> String {
-        switch error {
-        case .noAccess: "\(deviceName) doesn't share its photos yet"
-        case .notFound, .unreadable: "The phone can't read its photos"
-        case .offline, .disconnected: "The connection was lost"
-        case .timedOut: "No answer from \(deviceName)"
-        }
-    }
-
-    private func detail(of error: FileListError) -> String {
-        switch error {
-        case .notFound, .unreadable: "Its list of photos may be busy after a restart. Try again in a moment."
-        default: error.localizedDescription
-        }
-    }
 }
 
 /// One photo, cut to a square. Clicking opens it. The mark in the corner
@@ -121,35 +93,12 @@ private struct PhotoTile: View {
     let isSelecting: Bool
     var onOpen: () -> Void
 
-    @State private var image: CGImage?
-    /// The phone has no thumbnail for it.
-    @State private var isMissing = false
     @State private var hovering = false
-
-    private struct Load: Hashable {
-        let photo: Photo
-        let isConnected: Bool
-    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Button(action: click) {
-            Rectangle()
-                .fill(Theme.subtleSurface)
-                .aspectRatio(1, contentMode: .fit)
-                .overlay {
-                    if let image = image ?? library.thumbnail(of: photo) {
-                        Image(decorative: image, scale: 1)
-                            .resizable()
-                            .scaledToFill()
-                            .scaleEffect(hovering ? 1.04 : 1)
-                            .transition(.opacity)
-                    } else if isMissing {
-                        Image(systemName: "photo")
-                            .font(.system(size: 22, weight: .medium))
-                            .foregroundStyle(Theme.tertiaryInk)
-                    }
-                }
+            PhotoThumbnail(photo: photo, pictures: library.pictures, isConnected: isConnected, isZoomed: hovering)
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(isSelected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.hairline), lineWidth: isSelected ? 3 : 1))
                 .contentShape(shape)
@@ -168,12 +117,6 @@ private struct PhotoTile: View {
         .animation(.easeOut(duration: 0.18), value: hovering)
         .animation(.easeOut(duration: 0.16), value: isSelected)
         .onHover { hovering = $0 }
-        // It is cancelled when the user scrolls on, so the phone only makes what is visible.
-        .task(id: Load(photo: photo, isConnected: isConnected)) {
-            let loaded = await library.loadThumbnail(of: photo)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.18)) { (image, isMissing) = (loaded, loaded == nil && isConnected) }
-        }
     }
 
     private func click() {

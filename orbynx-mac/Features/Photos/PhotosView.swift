@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The Photos page of one linked device: look through its photos, open one, and
-/// download them.
+/// The Photos page of one linked device: look through its albums and the photos
+/// in them, open one, and download them.
 struct PhotosView: View {
     let device: LinkedDevice
-    let library: PhotoLibrary
+    let browser: AlbumBrowser
     let downloads: DownloadManager
     var location = DownloadLocation.shared
 
@@ -13,6 +13,8 @@ struct PhotosView: View {
     /// The photo that fills the page.
     @State private var openPhoto: Photo?
 
+    /// Of the album that the user is in.
+    private var library: PhotoLibrary? { browser.library }
     private var isConnected: Bool { device.status == .connected }
 
     var body: some View {
@@ -23,13 +25,14 @@ struct PhotosView: View {
                     .padding(.top, 24)
                     .padding(.bottom, 6)
                     .entrance(appeared, delay: 0)
-                PhotoGrid(library: library, deviceName: device.name, isConnected: isConnected) { photo in
-                    withAnimation(Self.animation) { openPhoto = photo }
+                PageSlider(id: browser.openAlbum?.id, isForward: browser.openAlbum != nil) {
+                    page.disabled(openPhoto != nil).accessibilityHidden(openPhoto != nil)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .entrance(appeared, delay: 0.08)
             }
             .overlay(alignment: .bottom) {
-                if !library.selection.isEmpty, openPhoto == nil {
+                if let library, !library.selection.isEmpty, openPhoto == nil {
                     SelectionBar(
                         entries: library.selectedPhotos.map(\.file),
                         onDownload: {
@@ -43,12 +46,12 @@ struct PhotosView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(.spring(response: 0.42, dampingFraction: 0.82), value: library.selection.isEmpty)
+            .animation(.spring(response: 0.42, dampingFraction: 0.82), value: library?.selection.isEmpty)
             // Its shortcuts must not work behind the open photo.
             .disabled(openPhoto != nil)
             .accessibilityHidden(openPhoto != nil)
 
-            if let photo = openPhoto {
+            if let photo = openPhoto, let library {
                 PhotoViewer(
                     photo: photo, library: library, isConnected: isConnected, downloads: downloads, location: location,
                     onShow: { openPhoto = $0 }, onDownload: { download([photo]) },
@@ -59,17 +62,40 @@ struct PhotosView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { appeared = true }
-        .onChange(of: isConnected, initial: true) { if isConnected { library.connected() } }
+        .onChange(of: isConnected, initial: true) { if isConnected { browser.connected() } }
     }
 
     private static let animation = Animation.smooth(duration: 0.28)
 
+    /// The albums, or the photos of the open one.
+    @ViewBuilder private var page: some View {
+        if let album = browser.openAlbum, let library {
+            PhotoGrid(album: album, library: library, deviceName: device.name, isConnected: isConnected) { photo in
+                withAnimation(Self.animation) { openPhoto = photo }
+            }
+        } else {
+            AlbumGrid(browser: browser, deviceName: device.name, isConnected: isConnected) { album in
+                withAnimation(Self.animation) { browser.open(album) }
+            }
+        }
+    }
+
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
+            if library != nil {
+                RoundButton(symbol: "chevron.left", label: "Back to the albums", isEnabled: true) {
+                    withAnimation(Self.animation) { browser.closeAlbum() }
+                }
+                .keyboardShortcut(.upArrow, modifiers: .command)
+                .padding(.trailing, 4)
+                .transition(.opacity.combined(with: .offset(x: -14)))
+            }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Photos")
+                Text(verbatim: browser.openAlbum?.displayName ?? "Photos")
                     .font(Theme.display(26))
                     .foregroundStyle(Theme.ink)
+                    .contentTransition(.opacity)
+                    .lineLimit(1)
                 Text(subtitle)
                     .font(Theme.body)
                     .foregroundStyle(Theme.secondaryInk)
@@ -77,18 +103,25 @@ struct PhotosView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
-            RoundButton(symbol: "arrow.clockwise", label: "Refresh", isEnabled: isConnected && library.status != .loading, action: library.reload)
-                .keyboardShortcut("r", modifiers: .command)
+            RoundButton(symbol: "arrow.clockwise", label: "Refresh", isEnabled: isConnected && status != .loading) {
+                if let library { library.reload() } else { browser.reload() }
+            }
+            .keyboardShortcut("r", modifiers: .command)
             DownloadsButton(downloads: downloads, location: location, isOpen: $showsDownloads)
             DownloadLocationMenu(location: location)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background { Button("Select All", action: library.selectAll).keyboardShortcut("a", modifiers: .command).hidden() }
+        .background {
+            if let library { Button("Select All", action: library.selectAll).keyboardShortcut("a", modifiers: .command).hidden() }
+        }
     }
 
+    private var status: PhotoLibrary.Status { library?.status ?? browser.status }
+
     private var subtitle: String {
-        guard library.status == .loaded else { return "On \(device.name)" }
-        return "\(library.total.photosText) on \(device.name)" + (isConnected ? "" : ", last known")
+        guard status == .loaded else { return "On \(device.name)" }
+        let count = library?.total.photosText ?? browser.albums.count.albumsText
+        return "\(count) on \(device.name)" + (isConnected ? "" : ", last known")
     }
 
     /// Each can be in another folder.

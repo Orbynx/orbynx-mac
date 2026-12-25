@@ -11,7 +11,7 @@ struct HomeView<LinkScreen: View>: View {
     var onRefresh: (_ deviceId: String) -> Void
     /// Gets one page of a folder on a device.
     var onListFiles: (_ deviceId: String, _ path: String, PageRequest) async throws(FileListError) -> Page<FileEntry>
-    /// The photos on the devices.
+    /// The albums and photos on the devices.
     let photos: PhotoSource
     let downloads: DownloadManager
     /// The notifications of a device.
@@ -23,7 +23,7 @@ struct HomeView<LinkScreen: View>: View {
 
     @AppStorage("orbynx.sidebar-open") private var isSidebarOpen = true
     @State private var fileBrowsers = PerDevice<FileBrowser>()
-    @State private var photoLibraries = PerDevice<PhotoLibrary>()
+    @State private var albumBrowsers = PerDevice<AlbumBrowser>()
 
     private var device: LinkedDevice? { devices.first { $0.id == navigation.deviceId } }
     private var page: DevicePage { navigation.page }
@@ -59,7 +59,7 @@ struct HomeView<LinkScreen: View>: View {
         // A device that was linked just now is the one to look at.
         .onChange(of: devices.map(\.id)) { old, new in
             fileBrowsers.keep(only: new)
-            photoLibraries.keep(only: new)
+            albumBrowsers.keep(only: new)
             downloads.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
             navigation.deviceId = added
@@ -83,7 +83,7 @@ struct HomeView<LinkScreen: View>: View {
                         FilesView(device: device, browser: browser(of: device.id), downloads: downloads)
                     } else if page == .photos {
                         PhotosView(
-                            device: device, library: photoLibraries.model(for: device.id) { PhotoLibrary(deviceId: device.id, source: photos) },
+                            device: device, browser: albumBrowsers.model(for: device.id) { AlbumBrowser(deviceId: device.id, source: photos) },
                             downloads: downloads
                         )
                     } else if page == .notifications, let inbox = inbox(device.id) {

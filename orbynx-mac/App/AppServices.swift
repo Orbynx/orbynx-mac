@@ -28,12 +28,16 @@ final class AppServices {
     @ObservationIgnored private var wakefulness: (any NSObjectProtocol)?
 
     var devices: [LinkedDevice] { connections?.devices ?? store?.devices ?? [] }
-    /// The photos on the connected devices.
+    /// The albums and photos on the connected devices.
     var photos: PhotoSource {
         PhotoSource(
-            list: { [weak self] id, page throws(FileListError) in
+            albums: { [weak self] id, page throws(FileListError) in
                 guard let connections = self?.connections else { throw .offline }
-                return try await connections.photos(on: id, in: nil, page: page)
+                return try await connections.albums(on: id, page: page)
+            },
+            list: { [weak self] id, album, page throws(FileListError) in
+                guard let connections = self?.connections else { throw .offline }
+                return try await connections.photos(on: id, in: album, page: page)
             },
             thumbnail: { [weak self] id, photo in await self?.connections?.thumbnail(of: photo, on: id) },
             fetch: { [weak self] id, path, receiver throws(FileTransferError) in

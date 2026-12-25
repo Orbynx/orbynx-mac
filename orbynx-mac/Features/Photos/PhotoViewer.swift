@@ -22,13 +22,13 @@ struct PhotoViewer: View {
         let isConnected: Bool
     }
 
-    private var original: CGImage? { loaded?.photo == photo ? loaded?.image : library.original(of: photo) }
+    private var original: CGImage? { loaded?.photo == photo ? loaded?.image : library.pictures.original(of: photo) }
 
     var body: some View {
         VStack(spacing: 0) {
             bar.padding(.horizontal, 24).padding(.vertical, 16)
             ZStack {
-                if let image = original ?? library.thumbnail(of: photo) {
+                if let image = original ?? library.pictures.thumbnail(of: photo) {
                     ZoomableImage(image: image).id(photo.id)
                 } else if failure == nil {
                     ProgressView().controlSize(.large)
@@ -56,12 +56,12 @@ struct PhotoViewer: View {
 
     private func load() async {
         failure = nil
-        guard library.original(of: photo) == nil else { return }
+        guard library.pictures.original(of: photo) == nil else { return }
         // Not for each photo that the user only passes.
         try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled else { return }
         do {
-            let image = try await library.loadOriginal(of: photo)
+            let image = try await library.pictures.loadOriginal(of: photo)
             if !Task.isCancelled { loaded = (photo, image) }
         } catch {
             if !Task.isCancelled { failure = error }
@@ -70,7 +70,7 @@ struct PhotoViewer: View {
 
     private var bar: some View {
         HStack(spacing: 14) {
-            RoundButton(symbol: "xmark", label: "Back to all photos", isEnabled: true, action: onClose)
+            RoundButton(symbol: "xmark", label: "Back to the album", isEnabled: true, action: onClose)
                 .keyboardShortcut(.cancelAction)
             VStack(alignment: .leading, spacing: 3) {
                 Text(photo.dateText)
