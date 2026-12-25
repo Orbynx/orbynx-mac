@@ -119,6 +119,16 @@ nonisolated struct TextMessage: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// This Mac's user has seen a conversation: its texts up to `text` count as
+/// read. It has no answer, but `TextsChange` follows if that changed something.
+/// Shared contract with Android.
+nonisolated struct MarkReadRequest: Codable, Equatable, Sendable {
+    /// `Conversation.id`.
+    let conversation: String
+    /// `TextMessage.id` of the newest one that was seen.
+    let text: String
+}
+
 /// Asks for the phone's contacts with a phone number, by name. Shared contract
 /// with Android.
 nonisolated struct ContactListRequest: Codable, Equatable, Sendable {

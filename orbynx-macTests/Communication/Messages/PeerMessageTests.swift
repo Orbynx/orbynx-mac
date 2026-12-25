@@ -115,6 +115,7 @@ struct PeerMessageTests {
         ], next: "DCIM/Trips", total: 9))), 0x2E,
          #"{"id":13,"page":{"items":[{"id":"/recents","name":"Recents","kind":"recents","count":1204,"cover":{"id":"7","path":"Pictures/a.webp","taken":1798000000,"size":9}},{"id":"/camera","name":"Camera","kind":"camera","count":1,"cover":{"id":"7","path":"Pictures/a.webp","taken":1798000000,"size":9}},{"id":"/favorites","name":"Favorites","kind":"favorites","count":0},{"id":"/screenshots","name":"Screenshots","kind":"screenshots","count":0},{"id":"DCIM/Trips","name":"Trips","kind":"folder","count":0}],"next":"DCIM/Trips","total":9}}"#),
         (.textsChanged(.init(access: true)), 0x37, #"{"access":true}"#),
+        (.markRead(.init(conversation: "3", text: "42")), 0x38, #"{"conversation":"3","text":"42"}"#),
         (.listConversations(.init(id: 14, page: .init(limit: 100))), 0x2F, #"{"id":14,"page":{"limit":100}}"#),
         (.listConversations(.init(id: 15, page: .init(limit: 100, cursor: "1798100000000:3"), query: "maya")), 0x2F,
          #"{"id":15,"page":{"limit":100,"cursor":"1798100000000:3"},"query":"maya"}"#),
@@ -208,7 +209,7 @@ struct PeerMessageTests {
     }
 
     @Test(arguments: [
-        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x38, ""), (0xFF, ""), // unknown types
+        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x39, ""), (0xFF, ""), // unknown types
         (0x01, ""), (0x01, "{}"), (0x01, "not json"),
         (0x01, #"{"sid":"not-a-uuid","device":\#(phoneJSON)}"#),
         (0x01, #"{"sid":"6F1E2D3C-4B5A-4978-8A6B-5C4D3E2F1A0B","device":\#(phoneJSON)}"#), // uppercase
@@ -260,7 +261,7 @@ struct PeerMessageTests {
         (0x2F, #"{"id":1}"#), (0x30, #"{"id":1,"page":{"items":[{"id":"1","recipients":[],"unread":0,"canReply":true}],"total":1}}"#),
         (0x31, #"{"id":1,"page":{"limit":1}}"#), (0x32, #"{"id":1,"page":{"items":[{"id":"1","text":"a","time":1}],"total":1}}"#),
         (0x33, ""), (0x34, #"{"id":1,"page":{"items":[{"name":"a"}],"total":1}}"#),
-        (0x35, #"{"request":1,"text":"a"}"#), (0x36, "{}"), (0x37, "{}"),
+        (0x35, #"{"request":1,"text":"a"}"#), (0x36, "{}"), (0x37, "{}"), (0x38, #"{"conversation":"3"}"#),
     ] as [(UInt8, String)])
     func refusesMalformedMessages(type: UInt8, body: String) {
         #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: bytes(type, body)) }

@@ -96,6 +96,8 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     case textResult(SendTextResult)                              // 0x36 phone → Mac
     /// phone → Mac, if subscribed: at once, and after every change.
     case textsChanged(TextsChange)                               // 0x37
+    /// Mac → phone, without an answer.
+    case markRead(MarkReadRequest)                               // 0x38
 
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
@@ -154,6 +156,7 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .sendText(let request): try [0x35] + json.encode(request)
         case .textResult(let result): try [0x36] + json.encode(result)
         case .textsChanged(let change): try [0x37] + json.encode(change)
+        case .markRead(let request): try [0x38] + json.encode(request)
         }
     }
 
@@ -226,6 +229,7 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x35: self = .sendText(try json.decode(SendTextRequest.self, from: body))
             case 0x36: self = .textResult(try json.decode(SendTextResult.self, from: body))
             case 0x37: self = .textsChanged(try json.decode(TextsChange.self, from: body))
+            case 0x38: self = .markRead(try json.decode(MarkReadRequest.self, from: body))
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {
