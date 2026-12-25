@@ -367,6 +367,7 @@ Contract Android must match (secure channel):
 | `35` | `sendText` | Mac → phone | `{"request", "to", "text"}` |
 | `36` | `textResult` | phone → Mac | `{"request", "conversation", "failure"}` |
 | `37` | `textsChanged` | phone → Mac | `{"access"}` |
+| `38` | `markRead` | Mac → phone | `{"conversation", "text"}` |
 
 - `<device>` is `{"id", "name", "model", "os", "kind"}`, all strings. `kind` is `phone`, `tablet` or `computer`.
 - `subscribe`: the phone sends the current value of each topic at once, and again whenever it changes. A new `subscribe` replaces the last one, so sending it again refreshes. Unknown topics are ignored. The phone publishes nothing before it.
@@ -403,7 +404,7 @@ Contract Android must match (secure channel):
   - A changed notification gives `changed`, so that nobody presses a button they did not see. A reply still goes through if the conversation is the same.
   - The Mac may have 16 open requests, commands and images together. One more ends the session, and so does a command outside the contract.
 - Texts are SMS only: no MMS, no RCS and no group chats.
-  - They come with the topic `texts`. The phone sends `textsChanged` at once, and again after each change, at most every 500 ms. The Mac sends `2F`, `31`, `33` and `35` only after it: a phone app that doesn't know them would end the session.
+  - They come with the topic `texts`. The phone sends `textsChanged` at once, and again after each change, at most every 500 ms. The Mac sends `2F`, `31`, `33`, `35` and `38` only after it: a phone app that doesn't know them would end the session.
   - The phone answers each `listConversations`, `listTexts` and `listContacts` with its list or `filesFailed`, with the same `id`. The ids are counted together with those of files, photos and albums. Pages work as for files. The newest conversation and text come first, contacts come by name. A conversation that is gone has no texts, which is not a failure.
   - `query` (optional, 1 to 100 characters) finds names, numbers and, for conversations, texts.
   - `<conversation>` is `{"id", "recipients": [{"number", "name"}], "text": <text>, "unread", "canReply"}`. It has 1 to 20 recipients. `text` is the newest one, in a search the newest that was found. `canReply` is false for several recipients and for senders without a number.
@@ -412,8 +413,10 @@ Contract Android must match (secure channel):
   - `to` is 3 to 20 digits, which can start with `+`. A text to send has 1 to 1,600 characters and is not blank.
   - The phone sends one text after the other. `failure` is `noAccess`, `noService`, `failed` or `unconfirmed`, and missing if the mobile network took it, which doesn't mean that it arrived. An unknown one reads as `failed`. `conversation` is missing if the phone doesn't know it.
   - `unconfirmed` means that it may have been sent. The phone gives up after 40 s and the Mac after 60 s, and neither sends it again by itself.
+  - `markRead` means that the Mac's user has seen a conversation up to `text`, which is the `id` of a text. It has no answer, but `textsChanged` follows if it changed something. The phone remembers it, also after a restart, and leaves those texts out of `unread`. It never goes back to an older text. An id of 0 or more than 64 bytes ends the session.
+  - `markRead` came after the other messages for texts. A phone app that doesn't know it ends the session when an unread conversation is opened, so update the phone first.
   - The Mac may have 16 open `sendText`. One more, or one outside the contract, ends the session.
-- `01` to `06` are for pairing, `10` to `37` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
+- `01` to `06` are for pairing, `10` to `38` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
 - Unknown JSON fields are ignored, and an unknown reason reads as `refused`. An unknown type or a malformed body closes the connection. Vectors: `PeerMessageTests.vectors`.
 
 Secure channel invariants:
@@ -526,7 +529,7 @@ Not implemented yet:
 | `ThisMac.swift` | `DeviceDescription.thisMac()`: what phones are told about this Mac. The id is random, kept in user defaults under `orbynx.installation-id`. |
 | `LinkedDevice.swift` | Read-only UI snapshot of a trusted device, plus its live status, when it was last seen, and its last battery status and screen time. |
 | `Session/DeviceDiscovery.swift` | Finds where linked phones are with Bonjour (`@Observable`, MainActor): `endpoints(of:)`. |
-| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `files`, `albums`, `photos`, `thumbnail`, `conversations`, `texts`, `contacts`, `send`, `download`, `perform`, `picture`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
+| `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `files`, `albums`, `photos`, `thumbnail`, `conversations`, `texts`, `contacts`, `markRead`, `send`, `download`, `perform`, `picture`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
 | `Session/FileListError.swift` | Why a folder could not be listed. |
 | `Session/FileTransfers.swift` | The files on their way in one session, and `FileReceiver`, which takes their content. Checks that each gets exactly the announced bytes. |
 | `Session/FileTransferError.swift` | Why a file could not be downloaded. |
@@ -534,7 +537,7 @@ Not implemented yet:
 | `Session/NotificationInbox.swift` | The notifications of one phone (`@Observable`, MainActor): the list, pictures, drafts, what is happening to each, and `clear`, `undoClear`, `press`, `reply`, `snooze`. |
 | `Session/NotificationPicture.swift` | Decodes a picture from a phone safely, and finds the main color of an icon. |
 | `Session/NotificationActionError.swift` | Why a command did not work. |
-| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, `refresh` asks for new reports, `files` for one page of a folder, `albums`, `photos` and `thumbnail` for the photos, `download` for a file, `textsState`, `conversations`, `texts`, `contacts` and `send` for the texts, and `inbox(of:)` for the notifications. |
+| `Session/DeviceConnections.swift` | Keeps a session open with every linked phone that is on the network (`@Observable`, MainActor). The **only** source of a device's status and reports. `unlink` is how the UI removes a device, `refresh` asks for new reports, `files` for one page of a folder, `albums`, `photos` and `thumbnail` for the photos, `download` for a file, `textsState`, `conversations`, `texts`, `contacts`, `markRead` and `send` for the texts, and `inbox(of:)` for the notifications. |
 | `DevicesView.swift` | The first screen: a card for each linked device, and Link New Device. Also `DeviceTile`, and `NoDevicesView`, shown while no device is linked. |
 | `StatusDot.swift` | The title and color of a status, and its dot. |
 | `BatteryGlyph.swift` | The words and color for a `BatteryStatus`, and its small icon for the list and the sidebar. |
@@ -734,7 +737,10 @@ Invariants:
 - A text written here is an `OutgoingText` until the phone lists it. `settle` finds it by its words, and only among texts newer than those that were there. It keeps its row, so that it doesn't jump or show twice.
 - Nothing is sent again by itself. In the dialog, those who got a text leave the list, so that Send never reaches them twice.
 - Each person gets a text of their own. More than 20 are refused, because Android asks on the phone before an app sends many.
-- The Mac can't mark texts as read, because Android lets only the SMS app do that. It hides the count itself (`seen`) until Orbynx quits.
+- Viewing a conversation marks it as read (`markSeen`), and the phone remembers it. The Mac hides the number at once (`seen`), but alone that is not enough: it forgets it when Orbynx quits. `MessageBrowserTests` checks that the phone is told.
+- A text is read only if the user can see it: its conversation is open, its texts are loaded, and the window is in front. So one that arrives meanwhile stays unread.
+- The phone is told once for each newest text (`told`), and again after a lost connection. Otherwise its answer, `textsChanged`, would make this go on forever.
+- The phone's own SMS app still shows the texts as unread, because Android lets only that app change it.
 - After `disconnected`, conversations are not loaded again by themselves, for the same reason as in Files.
 
 Not implemented yet:

@@ -124,7 +124,7 @@ How the Mac behaves today:
 
 The Noise session replaces the HKDF pairing secret of earlier versions. The protocol (`Noise_XK_25519_ChaChaPoly_BLAKE2s`), the message types and their order are in `../orbynx-mac/AGENTS.md`, under "Contract Android must match (secure channel)" and "Exchange invariants". Here, `SecureChannel`, `PeerMessage` and `PairingService` implement them. Keep the vectors in `PeerMessageTest` equal to the Mac's `PeerMessageTests`.
 
-Types `01` to `06` are for pairing, `10` to `37` for a session with a linked Mac. Each group is refused in the other place.
+Types `01` to `06` are for pairing, `10` to `38` for a session with a linked Mac. Each group is refused in the other place.
 
 A session with a linked Mac (`MacSessions`):
 - The Mac connects to the announced port (§4.6) as the Noise initiator, with the phone's pinned key. The phone is the responder.
@@ -136,7 +136,7 @@ A session with a linked Mac (`MacSessions`):
 - The Mac sends `listAlbums` with an id and a `PageRequest`. The phone answers with `albums` or `filesFailed`. The rules are in the same place, under "Albums".
 - The Mac sends `listPhotos` with an id, a `PageRequest` and the id of an album. The phone answers with `photos` or `filesFailed`. It sends `loadThumbnail`, answered with one `thumbnail`: `2C`, the id (4 bytes, big-endian), then a JPEG or nothing. The rules are in the same place, under "Photos".
 - With the topic `notifications`, the phone sends `notificationSync`, then `notificationPosted` and `notificationsRemoved` for what changed. The Mac sends `clearNotifications`, `pressNotification` and `snoozeNotification`, each answered with one `notificationResult`, and `loadImage`, answered with `image`. The rules are in the Mac's AGENTS.md, under "Notifications".
-- With the topic `texts`, the phone sends `textsChanged` at once and after each change. The Mac then sends `listConversations`, `listTexts` and `listContacts`, each answered with its list or `filesFailed`, and `sendText`, answered with one `textResult`. The rules are in the same place, under "Texts". "Text" is an SMS here, because "message" already means a `PeerMessage`.
+- With the topic `texts`, the phone sends `textsChanged` at once and after each change. The Mac then sends `listConversations`, `listTexts` and `listContacts`, each answered with its list or `filesFailed`, `sendText`, answered with one `textResult`, and `markRead`, which has no answer. The rules are in the same place, under "Texts". "Text" is an SMS here, because "message" already means a `PeerMessage`.
 - `notLinked` may also come later, when a user removes the other device. The receiver keeps its entry until its own user removes it.
 
 ### 4.5 What the phone reports about itself
@@ -205,7 +205,7 @@ app/src/main/java/com/orbynx/orbynx_android/
   files/          PhoneFiles
   photos/         PhonePhotos, AlbumKey, MediaStorePhotos
   notifications/  PhoneNotifications, NotificationReader, PhoneNotificationListener
-  messages/       PhoneTexts, PhoneNumbers, SystemTexts, TextSender
+  messages/       PhoneTexts (with ReadMarks), PhoneNumbers, SystemTexts, TextSender
   communication/  SecureChannel, PeerMessage, PhoneReports, Page, FileMessages, PhotoMessages, NotificationMessages, TextMessages
   shared/         TCPConnection, MessageFrame, NetworkError, LocalNetwork, PrintableText, theme, common UI
 app/src/test/          unit tests, same folders
@@ -311,7 +311,7 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - `sendFiles(read)` sends one file after the other for each Mac, in the order it asked. The urgent ones have a line of their own, so a photo that someone wants to see never waits for a long download. A Mac may have 16 open requests: one more, or an id twice, ends the session. The heartbeat and other answers go in between the parts, because `send` is fair. A cancelled file stops between two parts, never during `send`.
   - `isSending` stays `true` for a second after the last file, so that the wake lock and the notification don't flicker.
   - `answerNotifications(perform, image)` answers commands and image requests in their order, for each Mac. More than 16 open ones, or a command outside the contract, end the session.
-  - `answerTexts(list, send)` answers one list at a time for each Mac, and sends one text after the other, apart from the lists. More than 16 open texts, or one outside the contract, end the session.
+  - `answerTexts(list, markRead, send)` answers one list at a time for each Mac, and sends one text after the other, apart from the lists. More than 16 open texts, or one outside the contract, end the session.
   - `publishers` are the flows a Mac can subscribe to, by topic. Each service calls `publish` with its own. A new subscription stops the old flows but never a message on its way: cancelling `send` closes the channel. A flow must not fail, because that would end the session.
 - `batteryStatus()` (`PhoneBattery`): a flow from the system's battery broadcast. It repeats only when the level, state or source changes.
 - `PhoneScreenTime`: the last 7 days from the system's usage events, every 5 minutes, and as soon as the user allowed it. The system tells about that change: asking again and again would drain the battery in the background. It leaves out the home screen. Never log it.
@@ -343,7 +343,8 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - The system can drop the listener. `keepListening()` asks for it again.
   - Never log titles, texts, names or Android's keys: a key can contain a phone number.
 - `PhoneTexts`: `answer(request)` for conversations, texts and contacts, `changes` for Macs, and `send(request)`. All always have an answer. It has no Android classes: `TextStore` is what it needs from the system, and `SystemTexts` is that. Invariants:
-  - It only lists and sends. It never deletes, and never marks a text as read, which only the default SMS app can.
+  - It only lists and sends. It never deletes, and never marks a text as read in Android's list, which only the default SMS app can.
+  - `ReadMarks` remembers up to where Macs have seen each conversation, by time and id, and `unread` leaves those out. It must survive a restart, never goes back, and holds no names, numbers or texts (`SavedReadMarks`, in the preferences `read-texts`). A mark that changes something is a change for all Macs, one that doesn't is not, or Macs would mark forever.
   - A text is sent at most once, never again after a failure or a missing answer (`Unconfirmed`).
   - A text or conversation outside the contract is made valid or left out, because it would end the session.
   - The user can take the permissions back at any time. That is `NoAccess`, not an error.
@@ -382,10 +383,11 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **Photos on a real phone, reported by the user on 2026-12-25** (CPH2603, Android 15, debug build): they work, without single results. The user asked for no emulator checks.
 **Paging of photos, checked on 2026-12-25** with that phone's own index, read with adb, in the app's code on the Mac: 33 pages had all 6,520 photos once, 1,267 of them in the same second as another, and the largest page had 38 KB. It also showed 334 photos with a date before 1970, which came last until then.
 **Messages on a real phone, seen in a screenshot from the user on 2026-12-25** (CPH2603, Android 15, debug build): the permissions, the conversations with contact names and unread counts, an open conversation, and a sent text.
-**Messages, checked on 2026-12-25 with unit tests:** the contract, sessions, conversations, search, contacts and sending with a made-up store. The code that talks to Android (`SystemTexts`, `TextSender`) has no tests.
-**Not tested yet:** messages on a phone beyond that: how fast a search is in many texts, the dialog for a new one, failures, long texts, two SIMs, and with the app closed or the screen off. Also albums on any phone: which ones the CPH2603 has, whether its gallery marks favorites in Android's index, and photos that are in no folder. Also scrolling through all photos on the real phone, and photos in a release build. Notifications on the real phone with the screen off and not charging, for a whole day, and real one-time codes. Also the new announcement after a hotspot restart on the real phone. Also downloads on a real phone, over Wi-Fi, with the screen off (OPPO's battery manager may still freeze the app, as above), and leaving the Wi-Fi in the middle. The dark palettes on a real phone, files on a real phone, the way to the "All files access" page, and taking the access back. Also the battery use of the background services, and whether a sleeping Wi-Fi chip misses the Mac's search; they do not start after the phone restarts, until the app is opened. Also battery and screen time in a release build on a real phone, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
+**Messages, checked on 2026-12-25 with unit tests:** the contract, sessions, conversations, search, contacts and sending with a made-up store, and what was read on a Mac. The code that talks to Android (`SystemTexts`, `TextSender`) has no tests.
+**Not tested yet:** messages on a phone beyond that: how fast a search is in many texts, the dialog for a new one, failures, long texts, two SIMs, what was read on a Mac after a restart of either app, and with the app closed or the screen off. Also albums on any phone: which ones the CPH2603 has, whether its gallery marks favorites in Android's index, and photos that are in no folder. Also scrolling through all photos on the real phone, and photos in a release build. Notifications on the real phone with the screen off and not charging, for a whole day, and real one-time codes. Also the new announcement after a hotspot restart on the real phone. Also downloads on a real phone, over Wi-Fi, with the screen off (OPPO's battery manager may still freeze the app, as above), and leaving the Wi-Fi in the middle. The dark palettes on a real phone, files on a real phone, the way to the "All files access" page, and taking the access back. Also the battery use of the background services, and whether a sleeping Wi-Fi chip misses the Mac's search; they do not start after the phone restarts, until the app is opened. Also battery and screen time in a release build on a real phone, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
 
 **Decisions**
+- **2026-12-25: Orbynx remembers by itself what was read on a Mac.** Asked for by the user. *Reason:* Android ignores changes to its texts from any app but the default SMS app. So that app still shows them as unread.
 - **2026-12-25: Messages are SMS only.** *Reason:* Android gives other apps no access to RCS chats, and MMS has pictures and several recipients, which nobody asked for. Orbynx does not become the default SMS app, so the user's own one stays in charge.
 - **2026-12-25: Photos come from the media index**, not from a search through the folders. *Reason:* it knows all folders, dates and sizes at once, leaves out hidden folders and the trash, and has thumbnails.
 - **2026-12-25: Favorites come from Android's index (`IS_FAVORITE`).** *Reason:* it is the only list of favorites that other apps can read. A gallery app that keeps its own is not visible to Orbynx.
