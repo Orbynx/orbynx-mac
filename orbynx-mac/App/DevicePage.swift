@@ -5,7 +5,7 @@ nonisolated enum DevicePage: String, CaseIterable, Identifiable, Sendable {
     var id: Self { self }
 
     /// The others are planned: neither app has them yet, and their page says so.
-    var isAvailable: Bool { self == .dashboard || self == .files || self == .notifications }
+    var isAvailable: Bool { [.dashboard, .files, .notifications, .photos].contains(self) }
 
     var title: String {
         switch self {

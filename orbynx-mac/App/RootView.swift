@@ -24,6 +24,7 @@ struct RootView: View {
                         guard let connections = services.connections else { throw .offline }
                         return try await connections.files(on: id, in: path, page: page)
                     },
+                    photos: services.photos,
                     downloads: services.downloads,
                     inbox: { services.connections?.inbox(of: $0) },
                     onRemove: { try services.connections?.unlink($0) },

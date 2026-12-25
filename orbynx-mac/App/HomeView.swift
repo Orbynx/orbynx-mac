@@ -11,6 +11,8 @@ struct HomeView<LinkScreen: View>: View {
     var onRefresh: (_ deviceId: String) -> Void
     /// Gets one page of a folder on a device.
     var onListFiles: (_ deviceId: String, _ path: String, PageRequest) async throws(FileListError) -> Page<FileEntry>
+    /// The photos on the devices.
+    let photos: PhotoSource
     let downloads: DownloadManager
     /// The notifications of a device.
     let inbox: (_ deviceId: String) -> NotificationInbox?
@@ -20,7 +22,8 @@ struct HomeView<LinkScreen: View>: View {
     @ViewBuilder var linkScreen: LinkScreen
 
     @AppStorage("orbynx.sidebar-open") private var isSidebarOpen = true
-    @State private var fileBrowsers = FileBrowsers()
+    @State private var fileBrowsers = PerDevice<FileBrowser>()
+    @State private var photoLibraries = PerDevice<PhotoLibrary>()
 
     private var device: LinkedDevice? { devices.first { $0.id == navigation.deviceId } }
     private var page: DevicePage { navigation.page }
@@ -56,6 +59,7 @@ struct HomeView<LinkScreen: View>: View {
         // A device that was linked just now is the one to look at.
         .onChange(of: devices.map(\.id)) { old, new in
             fileBrowsers.keep(only: new)
+            photoLibraries.keep(only: new)
             downloads.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
             navigation.deviceId = added
@@ -76,7 +80,12 @@ struct HomeView<LinkScreen: View>: View {
                             onRefresh: { onRefresh(device.id) }, onRemove: { try onRemove(device.id) }
                         )
                     } else if page == .files {
-                        FilesView(device: device, browser: fileBrowsers.browser(for: device.id, list: onListFiles), downloads: downloads)
+                        FilesView(device: device, browser: browser(of: device.id), downloads: downloads)
+                    } else if page == .photos {
+                        PhotosView(
+                            device: device, library: photoLibraries.model(for: device.id) { PhotoLibrary(deviceId: device.id, source: photos) },
+                            downloads: downloads
+                        )
                     } else if page == .notifications, let inbox = inbox(device.id) {
                         NotificationsView(device: device, inbox: inbox)
                     } else {
@@ -102,6 +111,12 @@ struct HomeView<LinkScreen: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func browser(of id: String) -> FileBrowser {
+        fileBrowsers.model(for: id) { [onListFiles] in
+            FileBrowser { path, page throws(FileListError) in try await onListFiles(id, path, page) }
+        }
+    }
+
     private static var pageAnimation: Animation { .smooth(duration: 0.35) }
 
     /// Shows something else than the link screen.
@@ -117,22 +132,20 @@ struct HomeView<LinkScreen: View>: View {
     }
 }
 
-/// One browser for each device, so that its page opens where the user left it.
+/// One model for each device, so that its page opens where the user left it.
 /// Not observed: making one while drawing must not draw again.
-private final class FileBrowsers {
-    private var browsers: [String: FileBrowser] = [:]
+private final class PerDevice<Model> {
+    private var models: [String: Model] = [:]
 
-    func browser(
-        for id: String, list: @escaping (String, String, PageRequest) async throws(FileListError) -> Page<FileEntry>
-    ) -> FileBrowser {
-        if let browser = browsers[id] { return browser }
-        let browser = FileBrowser { path, page throws(FileListError) in try await list(id, path, page) }
-        browsers[id] = browser
-        return browser
+    func model(for id: String, make: () -> Model) -> Model {
+        if let model = models[id] { return model }
+        let model = make()
+        models[id] = model
+        return model
     }
 
-    /// Forgets the files of devices that were removed.
+    /// Forgets what belongs to devices that were removed.
     func keep(only ids: [String]) {
-        browsers = browsers.filter { ids.contains($0.key) }
+        models = models.filter { ids.contains($0.key) }
     }
 }

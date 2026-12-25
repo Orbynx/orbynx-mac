@@ -28,6 +28,20 @@ final class AppServices {
     @ObservationIgnored private var wakefulness: (any NSObjectProtocol)?
 
     var devices: [LinkedDevice] { connections?.devices ?? store?.devices ?? [] }
+    /// The photos on the connected devices.
+    var photos: PhotoSource {
+        PhotoSource(
+            list: { [weak self] id, page throws(FileListError) in
+                guard let connections = self?.connections else { throw .offline }
+                return try await connections.photos(on: id, page: page)
+            },
+            thumbnail: { [weak self] id, photo in await self?.connections?.thumbnail(of: photo, on: id) },
+            fetch: { [weak self] id, path, receiver throws(FileTransferError) in
+                guard let connections = self?.connections else { throw .offline }
+                try await connections.download(path, on: id, from: 0, isUrgent: true, to: receiver)
+            }
+        )
+    }
     /// macOS does not let the app look for devices.
     var isNetworkBlocked: Bool { discovery?.isBlocked ?? false }
 
