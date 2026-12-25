@@ -13,6 +13,8 @@ struct HomeView<LinkScreen: View>: View {
     var onListFiles: (_ deviceId: String, _ path: String, PageRequest) async throws(FileListError) -> Page<FileEntry>
     /// The albums and photos on the devices.
     let photos: PhotoSource
+    /// The texts and contacts on the devices.
+    let messages: MessageSource
     let downloads: DownloadManager
     /// The notifications of a device.
     let inbox: (_ deviceId: String) -> NotificationInbox?
@@ -24,6 +26,7 @@ struct HomeView<LinkScreen: View>: View {
     @AppStorage("orbynx.sidebar-open") private var isSidebarOpen = true
     @State private var fileBrowsers = PerDevice<FileBrowser>()
     @State private var albumBrowsers = PerDevice<AlbumBrowser>()
+    @State private var messageBrowsers = PerDevice<MessageBrowser>()
 
     private var device: LinkedDevice? { devices.first { $0.id == navigation.deviceId } }
     private var page: DevicePage { navigation.page }
@@ -60,6 +63,7 @@ struct HomeView<LinkScreen: View>: View {
         .onChange(of: devices.map(\.id)) { old, new in
             fileBrowsers.keep(only: new)
             albumBrowsers.keep(only: new)
+            messageBrowsers.keep(only: new)
             downloads.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
             navigation.deviceId = added
@@ -85,6 +89,11 @@ struct HomeView<LinkScreen: View>: View {
                         PhotosView(
                             device: device, browser: albumBrowsers.model(for: device.id) { AlbumBrowser(deviceId: device.id, source: photos) },
                             downloads: downloads
+                        )
+                    } else if page == .messages {
+                        MessagesView(
+                            device: device, browser: messageBrowsers.model(for: device.id) { MessageBrowser(deviceId: device.id, source: messages) },
+                            source: messages
                         )
                     } else if page == .notifications, let inbox = inbox(device.id) {
                         NotificationsView(device: device, inbox: inbox)

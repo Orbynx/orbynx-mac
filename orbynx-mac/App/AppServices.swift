@@ -46,6 +46,28 @@ final class AppServices {
             }
         )
     }
+    /// The texts and contacts on the connected devices.
+    var messages: MessageSource {
+        MessageSource(
+            state: { [weak self] in self?.connections?.textsState(of: $0) },
+            conversations: { [weak self] id, query, page throws(FileListError) in
+                guard let connections = self?.connections else { throw .offline }
+                return try await connections.conversations(on: id, matching: query, page: page)
+            },
+            texts: { [weak self] id, conversation, page throws(FileListError) in
+                guard let connections = self?.connections else { throw .offline }
+                return try await connections.texts(on: id, in: conversation, page: page)
+            },
+            contacts: { [weak self] id, query, page throws(FileListError) in
+                guard let connections = self?.connections else { throw .offline }
+                return try await connections.contacts(on: id, matching: query, page: page)
+            },
+            send: { [weak self] id, text, number throws(TextSendError) in
+                guard let connections = self?.connections else { throw .offline }
+                return try await connections.send(text, to: number, from: id)
+            }
+        )
+    }
     /// macOS does not let the app look for devices.
     var isNetworkBlocked: Bool { discovery?.isBlocked ?? false }
 
