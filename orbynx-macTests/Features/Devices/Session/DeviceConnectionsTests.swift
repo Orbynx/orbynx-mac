@@ -258,11 +258,15 @@ final class DeviceConnectionsTests {
         #expect(connections.textsState(of: "phone-1") == nil)
         await #expect(throws: FileListError.offline) { try await connections.conversations(on: "phone-1", matching: nil, page: .init()) }
         await #expect(throws: TextSendError.offline) { try await connections.send("Hi", to: "123", from: "phone-1") }
+        connections.markRead("3", upTo: "41", on: "phone-1")
 
         try await phone.session?.send(.textsChanged(.init(access: true)))
         try await eventually("it knows them") { connections.textsState(of: "phone-1")?.access == true }
         #expect(try await connections.conversations(on: "phone-1", matching: nil, page: .init()).items.isEmpty)
         #expect(try await connections.send("Hi", to: "123", from: "phone-1") == "3")
+        connections.markRead("3", upTo: "42", on: "phone-1")
+        try await eventually("told what was read") { phone.received.last == .markRead(.init(conversation: "3", text: "42")) }
+        #expect(phone.received.count { if case .markRead = $0 { true } else { false } } == 1)
 
         let first = connections.textsState(of: "phone-1")
         try await phone.session?.send(.textsChanged(.init(access: true)))

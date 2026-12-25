@@ -242,6 +242,12 @@ final class DeviceSession {
         try await list(\.contactRequests, timeout) { .listContacts(.init(id: $0, page: page, query: query)) }
     }
 
+    /// Tells the phone up to which text its conversation was seen here. It
+    /// answers with `textsChanged` if that changed something.
+    func markRead(_ conversation: Conversation.ID, upTo text: TextMessage.ID) {
+        queue.yield(.markRead(.init(conversation: conversation, text: text)))
+    }
+
     /// Has the phone send a text, and waits until the mobile network has taken
     /// it. It is never sent again by itself. The phone sends one after the
     /// other, so this can wait for others.

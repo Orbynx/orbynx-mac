@@ -187,6 +187,12 @@ final class DeviceConnections {
         try await textsSession(id).contacts(matching: query, page: page)
     }
 
+    /// Tells a connected device what its user has read on this Mac. See `DeviceSession.markRead`.
+    func markRead(_ conversation: Conversation.ID, upTo text: TextMessage.ID, on id: String) {
+        guard textsStates[id] != nil else { return }
+        sessions[id]?.markRead(conversation, upTo: text)
+    }
+
     /// Has a connected device send a text. See `DeviceSession.send`.
     func send(_ text: String, to number: String, from id: String) async throws(TextSendError) -> Conversation.ID? {
         guard textsStates[id] != nil, let session = sessions[id] else { throw .offline }
