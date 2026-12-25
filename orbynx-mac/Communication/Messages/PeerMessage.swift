@@ -1,7 +1,8 @@
 import Foundation
 
 /// A message inside a `SecureChannel`: type (1 byte) || JSON body, empty for
-/// many types. Only `fileData` has bytes instead. Shared contract with Android.
+/// many types. Only `fileData` and `thumbnail` have bytes instead. Shared
+/// contract with Android.
 ///
 /// The `pair` messages link two devices. The others belong to a session with a
 /// linked device. Each is refused in the other place.
@@ -68,6 +69,14 @@ nonisolated enum PeerMessage: Equatable, Sendable {
     case loadImage(id: String)                                   // 0x27
     case image(NotificationImage)                                // 0x28 phone → Mac
 
+    /// Mac → phone: one page of all photos. The phone answers each with
+    /// `photos` or `filesFailed`.
+    case listPhotos(PhotoListRequest)                            // 0x29
+    case photos(PhotoList)                                       // 0x2A phone → Mac
+    /// Mac → phone. The phone answers each with `thumbnail`, in any order.
+    case loadThumbnail(ThumbnailRequest)                         // 0x2B
+    case thumbnail(Thumbnail)                                    // 0x2C phone → Mac
+
     private struct PairRequestBody: Codable { let sid: String; let device: DeviceDescription }
     private struct PairRejectBody: Codable { let reason: String }
     private struct SubscribeBody: Codable { let topics: [String] }
@@ -97,7 +106,7 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .filesFailed(let failure): try [0x19] + json.encode(failure)
         case .downloadFile(let request): try [0x1A] + json.encode(request)
         case .fileStart(let start): try [0x1B] + json.encode(start)
-        case .fileData(let data): Data([0x1C]) + withUnsafeBytes(of: UInt32(truncatingIfNeeded: data.id).bigEndian) { Data($0) } + data.bytes
+        case .fileData(let data): Self.bytes(0x1C, data.id, data.bytes)
         case .fileEnd(let id): try [0x1D] + json.encode(FileIdBody(id: id))
         case .downloadFailed(let failure): try [0x1E] + json.encode(failure)
         case .cancelDownload(let id): try [0x1F] + json.encode(FileIdBody(id: id))
@@ -110,8 +119,19 @@ nonisolated enum PeerMessage: Equatable, Sendable {
         case .notificationResult(let result): try [0x26] + json.encode(result)
         case .loadImage(let id): try [0x27] + json.encode(ImageIdBody(id: id))
         case .image(let image): try [0x28] + json.encode(image)
+        case .listPhotos(let request): try [0x29] + json.encode(request)
+        case .photos(let list): try [0x2A] + json.encode(list)
+        case .loadThumbnail(let request): try [0x2B] + json.encode(request)
+        case .thumbnail(let thumbnail): Self.bytes(0x2C, thumbnail.id, thumbnail.jpeg)
         }
     }
+
+    private static func bytes(_ type: UInt8, _ id: Int, _ content: Data) -> Data {
+        Data([type]) + withUnsafeBytes(of: UInt32(truncatingIfNeeded: id).bigEndian) { Data($0) } + content
+    }
+
+    /// The id at the start of a body without JSON.
+    private static func id(in body: Data) -> Int { body.prefix(4).reduce(0) { $0 << 8 | Int($1) } }
 
     /// - Throws: `unexpectedMessage` for an unknown type or a malformed body.
     init(decoding data: Data) throws(SecureChannelError) {
@@ -145,7 +165,7 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x1B: self = .fileStart(try json.decode(FileStart.self, from: body))
             case 0x1C:
                 guard body.count > 4 else { throw SecureChannelError.unexpectedMessage }
-                self = .fileData(.init(id: body.prefix(4).reduce(0) { $0 << 8 | Int($1) }, bytes: body.dropFirst(4)))
+                self = .fileData(.init(id: Self.id(in: body), bytes: body.dropFirst(4)))
             case 0x1D: self = .fileEnd(id: try json.decode(FileIdBody.self, from: body).id)
             case 0x1E: self = .downloadFailed(try json.decode(FileDownloadFailure.self, from: body))
             case 0x1F: self = .cancelDownload(id: try json.decode(FileIdBody.self, from: body).id)
@@ -158,6 +178,12 @@ nonisolated enum PeerMessage: Equatable, Sendable {
             case 0x26: self = .notificationResult(try json.decode(NotificationResult.self, from: body))
             case 0x27: self = .loadImage(id: try json.decode(ImageIdBody.self, from: body).id)
             case 0x28: self = .image(try json.decode(NotificationImage.self, from: body))
+            case 0x29: self = .listPhotos(try json.decode(PhotoListRequest.self, from: body))
+            case 0x2A: self = .photos(try json.decode(PhotoList.self, from: body))
+            case 0x2B: self = .loadThumbnail(try json.decode(ThumbnailRequest.self, from: body))
+            case 0x2C:
+                guard body.count >= 4 else { throw SecureChannelError.unexpectedMessage }
+                self = .thumbnail(.init(id: Self.id(in: body), jpeg: body.dropFirst(4)))
             default: throw SecureChannelError.unexpectedMessage
             }
         } catch {

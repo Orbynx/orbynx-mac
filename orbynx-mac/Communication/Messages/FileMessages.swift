@@ -18,7 +18,7 @@ nonisolated struct FileList: Codable, Equatable, Sendable {
     var isValid: Bool { page.isValid && page.items.allSatisfy(\.isValid) }
 }
 
-/// The other answer to a `FileListRequest`.
+/// The other answer to a `FileListRequest`, and to a `PhotoListRequest`.
 nonisolated struct FileListFailure: Codable, Equatable, Sendable {
     nonisolated enum Reason: String, Codable, Sendable {
         /// The phone's user has not allowed Orbynx to read the files.
@@ -55,6 +55,13 @@ nonisolated struct FileDownloadRequest: Codable, Equatable, Sendable {
     let path: String
     /// How many bytes this Mac has already, from an earlier attempt.
     let offset: Int64
+    /// `true` if someone is waiting to see it: it is sent next to the other
+    /// files instead of after them. An older phone ignores this.
+    let urgent: Bool?
+
+    init(id: Int, path: String, offset: Int64, urgent: Bool? = nil) {
+        (self.id, self.path, self.offset, self.urgent) = (id, path, offset, urgent)
+    }
 }
 
 /// The first part of a file. The bytes from the request's offset to `size`

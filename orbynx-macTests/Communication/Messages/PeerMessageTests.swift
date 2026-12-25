@@ -95,6 +95,15 @@ struct PeerMessageTests {
         (.loadImage(id: icon), 0x27, #"{"id":"\#(icon)"}"#),
         (.image(.init(id: icon, png: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))), 0x28, #"{"id":"\#(icon)","png":"iVBORw0KGgo="}"#),
         (.image(.init(id: icon, png: nil)), 0x28, #"{"id":"\#(icon)"}"#),
+        (.downloadFile(.init(id: 9, path: "DCIM/IMG_2.jpg", offset: 4, urgent: true)), 0x1A,
+         #"{"id":9,"path":"DCIM/IMG_2.jpg","offset":4,"urgent":true}"#),
+        (.listPhotos(.init(id: 10, page: .init(limit: 200))), 0x29, #"{"id":10,"page":{"limit":200}}"#),
+        (.photos(.init(id: 10, page: .init(items: [
+            .init(id: "42", path: "DCIM/Camera/IMG_2.jpg", taken: 1_798_000_001, size: 5_000_000, type: "image/jpeg", width: 3000, height: 4000),
+            .init(id: "7", path: "Pictures/a.webp", taken: 1_798_000_000, size: 9),
+        ], next: "1798000000:7", total: 240))), 0x2A,
+         #"{"id":10,"page":{"items":[{"id":"42","path":"DCIM/Camera/IMG_2.jpg","taken":1798000001,"size":5000000,"type":"image/jpeg","width":3000,"height":4000},{"id":"7","path":"Pictures/a.webp","taken":1798000000,"size":9}],"next":"1798000000:7","total":240}}"#),
+        (.loadThumbnail(.init(id: 11, photo: "42")), 0x2B, #"{"id":11,"photo":"42"}"#),
     ]
 
     private func bytes(_ type: UInt8, _ body: String) -> Data { [type] + Data(body.utf8) }
@@ -114,13 +123,20 @@ struct PeerMessageTests {
         }
     }
 
-    /// The only message without JSON.
     @Test func theBytesOfAFileMatchTheContract() throws {
         let golden = Data([0x1C, 1, 2, 3, 5]) + Data("hello".utf8)
         let message = PeerMessage.fileData(.init(id: 0x01020305, bytes: Data("hello".utf8)))
         #expect(try message.encoded() == golden)
         #expect(try PeerMessage(decoding: golden) == message)
         #expect(try PeerMessage(decoding: (Data([9]) + golden).dropFirst()) == message, "a slice")
+    }
+
+    @Test func theBytesOfAThumbnailMatchTheContract() throws {
+        let golden = Data([0x2C, 1, 2, 3, 5]) + Data("hello".utf8)
+        let message = PeerMessage.thumbnail(.init(id: 0x01020305, jpeg: Data("hello".utf8)))
+        #expect(try message.encoded() == golden)
+        #expect(try PeerMessage(decoding: golden) == message)
+        #expect(try PeerMessage(decoding: Data([0x2C, 0, 0, 0, 1])) == .thumbnail(.init(id: 1, jpeg: Data())), "no thumbnail")
     }
 
     @Test func ignoresUnknownFields() throws {
@@ -150,7 +166,7 @@ struct PeerMessageTests {
     }
 
     @Test(arguments: [
-        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x29, ""), (0xFF, ""), // unknown types
+        (0x00, ""), (0x07, "{}"), (0x0F, ""), (0x2D, ""), (0xFF, ""), // unknown types
         (0x01, ""), (0x01, "{}"), (0x01, "not json"),
         (0x01, #"{"sid":"not-a-uuid","device":\#(phoneJSON)}"#),
         (0x01, #"{"sid":"6F1E2D3C-4B5A-4978-8A6B-5C4D3E2F1A0B","device":\#(phoneJSON)}"#), // uppercase
@@ -191,6 +207,13 @@ struct PeerMessageTests {
         (0x27, #"{}"#),
         (0x28, ""),
         (0x28, #"{}"#),
+        (0x29, ""),
+        (0x29, #"{"id":1}"#),
+        (0x2A, ""),
+        (0x2A, #"{"id":1,"page":{"items":[{"id":"1","path":"a.jpg"}],"total":1}}"#),
+        (0x2B, ""),
+        (0x2B, #"{"id":1}"#),
+        (0x2C, ""), (0x2C, "\0\0\u{1}"), // no whole id
     ] as [(UInt8, String)])
     func refusesMalformedMessages(type: UInt8, body: String) {
         #expect(throws: SecureChannelError.unexpectedMessage) { try PeerMessage(decoding: bytes(type, body)) }
