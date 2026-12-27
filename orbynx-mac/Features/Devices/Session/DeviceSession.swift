@@ -22,6 +22,10 @@ final class DeviceSession {
         case control(access: Bool)
         /// The calls that it has now.
         case calls(CallState)
+        /// Whether its user shares what is copied there.
+        case clipboard(access: Bool)
+        /// Someone copied a text there.
+        case copied(ClipboardText)
     }
 
     /// Tells it apart from earlier sessions with the same phone.
@@ -205,6 +209,8 @@ final class DeviceSession {
             openOutgoingTexts.remove(result.request)
             answerText(result.request, with: result.hasFailure ? .failure(.init(result.failure)) : .success(result.hasConversation ? result.conversation : nil))
         case .callState(let state) where state.isValid: onReport(.calls(state))
+        case .clipboardState(let state): onReport(.clipboard(access: state.access))
+        case .clipboardText(let text) where text.isValid: onReport(.copied(text))
         case .calls(let list) where list.isValid: answer(\.callRequests, list.id, with: .success(list.page))
         case .callResult(let result):
             openCallCommands.remove(result.request)

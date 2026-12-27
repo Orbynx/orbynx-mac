@@ -26,6 +26,15 @@ final class DeviceConnections {
     /// The connected phones that this Mac can control, and whether their users allow it.
     private var controllable: [String: Bool] = [:]
 
+    /// The connected phones that know the clipboard, and whether their users share it.
+    private var clipboardAccess: [String: Bool] = [:]
+    /// Whether this Mac's user wants what is copied on a device. If not, the device doesn't send it.
+    @ObservationIgnored var wantsClipboard: (_ deviceId: String) -> Bool = { _ in true }
+    /// Every text that was copied on a device, also while no page shows it.
+    @ObservationIgnored var onCopy: (_ deviceId: String, ClipboardText) -> Void = { _, _ in }
+    /// A session with a device ended.
+    @ObservationIgnored var onDisconnect: (_ deviceId: String) -> Void = { _ in }
+
     /// What each connected phone last said about its texts. Not in
     /// `LinkedDevice`, for the same reason as the notifications.
     private var textsStates: [String: TextsState] = [:]
@@ -127,6 +136,7 @@ final class DeviceConnections {
         textsStates[id] = nil
         mirrorable.remove(id)
         controllable[id] = nil
+        clipboardAccess[id] = nil
         inboxes.removeValue(forKey: id)?.forget()
         lines.removeValue(forKey: id)?.forget()
         // A running attempt notices by itself, also in the middle of connecting.
@@ -136,8 +146,19 @@ final class DeviceConnections {
     /// Asks a connected device for its current battery, screen time and
     /// notifications, and whether its texts changed.
     func refresh(_ id: String) {
-        sessions[id]?.subscribe()
+        if let session = sessions[id] { subscribe(session, with: id) }
     }
+
+    private func subscribe(_ session: DeviceSession, with id: String) {
+        let wantsClipboard = wantsClipboard(id)
+        // The device says it again if it is asked for.
+        if !wantsClipboard { clipboardAccess[id] = nil }
+        session.subscribe(to: Subscribe.allTopics.filter { $0 != .clipboard || wantsClipboard })
+    }
+
+    /// Whether the user of a connected device shares its clipboard. `nil` if it
+    /// isn't connected or not asked, and for an older phone app.
+    func sharesClipboard(_ id: String) -> Bool? { clipboardAccess[id] }
 
     /// The notifications of a linked device. Always the same one, until the device is removed.
     func inbox(of id: String) -> NotificationInbox {
@@ -280,6 +301,7 @@ final class DeviceConnections {
         textsStates = [:]
         mirrorable = []
         controllable = [:]
+        clipboardAccess = [:]
         connecting = []
     }
 
@@ -352,7 +374,7 @@ final class DeviceConnections {
             try? store.recordConnection(deviceId: id, details: session.phone)
             inbox(of: id).connected(session)
             line(of: id).connected(session)
-            session.subscribe()
+            subscribe(session, with: id)
         }
         defer {
             inboxes[id]?.disconnected(session)
@@ -362,6 +384,8 @@ final class DeviceConnections {
                 textsStates[id] = nil
                 mirrorable.remove(id)
                 controllable[id] = nil
+                clipboardAccess[id] = nil
+                onDisconnect(id)
                 // When it was last there. It may be removed by now.
                 try? store.recordConnection(deviceId: id)
             }
@@ -374,6 +398,8 @@ final class DeviceConnections {
             case .screenTime(let screenTime): reports[id, default: Reports()].screenTime = screenTime
             case .mirrorReady: mirrorable.insert(id)
             case .control(let access): controllable[id] = access
+            case .clipboard(let access): clipboardAccess[id] = access
+            case .copied(let text): onCopy(id, text)
             case .calls(let state): line(of: id).update(state)
             case .notificationSync(let sync): inbox(of: id).sync(sync)
             case .notificationPosted(let notification): inbox(of: id).post(notification)

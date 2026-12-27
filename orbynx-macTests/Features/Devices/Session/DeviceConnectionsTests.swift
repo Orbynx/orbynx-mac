@@ -308,6 +308,32 @@ final class DeviceConnectionsTests {
         #expect(connections.line(of: "phone-1") !== line)
     }
 
+    @Test func aPhoneSendsWhatIsCopiedOnlyIfThisMacWantsIt() async throws {
+        var isOn = true
+        var copied: [ClipboardText] = []
+        var ended = 0
+        connections.wantsClipboard = { _ in isOn }
+        connections.onCopy = { id, text in if id == "phone-1" { copied.append(text) } }
+        connections.onDisconnect = { _ in ended += 1 }
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        #expect(connections.sharesClipboard("phone-1") == nil, "an older phone app says nothing")
+        let text = ClipboardText(id: 1, text: "Hi")
+        try await phone.session?.send(.clipboardState(.init(access: true)))
+        try await phone.session?.send(.clipboardText(text))
+        try await eventually("copied") { copied == [text] && connections.sharesClipboard("phone-1") == true }
+
+        isOn = false
+        connections.refresh("phone-1")
+        #expect(connections.sharesClipboard("phone-1") == nil)
+        let others = Subscribe.allTopics.filter { $0 != .clipboard }
+        try await eventually("asked for everything else") { phone.received.last == .subscribe(.init(topics: others)) && others.count == 7 }
+
+        #expect(ended == 0)
+        phone.session?.close()
+        try await eventually("it left") { ended == 1 }
+    }
+
     @Test func theInboxOfAPhoneStaysUntilItIsRemoved() async throws {
         let phone = try await FakePhone()
         defer { phone.stop() }

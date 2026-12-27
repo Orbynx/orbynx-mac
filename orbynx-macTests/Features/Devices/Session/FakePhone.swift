@@ -65,7 +65,7 @@ final class FakePhone {
     var details: DeviceDescription { .init(id: id, name: name, model: "Google Pixel 9", os: "Android 17", kind: .phone) }
     var pings: Int { received.count { $0 == .ping(.init()) } }
     var greetings: Int { received.count { if case .hello = $0 { true } else { false } } }
-    var subscriptions: Int { received.count { $0 == .subscribe(.init(topics: [.battery, .screenTime, .notifications, .texts, .mirroring, .control, .calls])) } }
+    var subscriptions: Int { received.count { $0 == .subscribe(.init(topics: [.battery, .screenTime, .notifications, .texts, .mirroring, .control, .calls, .clipboard])) } }
 
     /// Links it with a Mac.
     @discardableResult
