@@ -55,7 +55,7 @@ struct Sidebar: View {
                         ForEach(Array(DevicePage.allCases.enumerated()), id: \.element) { index, item in
                             SidebarRow(
                                 title: item.title, symbol: item.symbol, isOpen: isOpen, isSelected: page == item,
-                                isPlanned: !item.isAvailable, inbox: item == .notifications ? inbox : nil,
+                                inbox: item == .notifications ? inbox : nil,
                                 mirror: item == .mirroring ? mirror : nil, line: item == .calls ? line : nil
                             ) { onSelectPage(item) }
                                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
@@ -324,8 +324,6 @@ private struct SidebarRow: View {
     let symbol: String
     let isOpen: Bool
     var isSelected = false
-    /// The feature isn't built yet.
-    var isPlanned = false
     /// Shows how many there are.
     var inbox: NotificationInbox?
     /// Shows whether it is on.
@@ -354,12 +352,6 @@ private struct SidebarRow: View {
                     Text(title)
                         .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
                     Spacer(minLength: 0)
-                    if isPlanned {
-                        Text("Soon")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(isSelected ? Theme.onAccent.opacity(0.85) : Theme.secondaryInk)
-                            .padding(.trailing, 14)
-                    }
                     if let mirror { LiveDot(mirror: mirror, color: isSelected ? Theme.onAccent : nil).padding(.trailing, 18) }
                     if let line { CallDot(line: line, color: isSelected ? Theme.onAccent : nil).padding(.trailing, 18) }
                     if let inbox {
@@ -386,8 +378,8 @@ private struct SidebarRow: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .animation(.smooth(duration: 0.25), value: isSelected)
-        .help(isOpen ? "" : isPlanned ? "\(title), not available yet" : title)
-        .accessibilityLabel(isPlanned ? "\(title), not available yet" : title)
+        .help(isOpen ? "" : title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

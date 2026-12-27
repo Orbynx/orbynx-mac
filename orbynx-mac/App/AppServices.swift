@@ -20,6 +20,8 @@ final class AppServices {
     /// Keeps its list while a phone is away.
     let downloads = DownloadManager()
     let navigation = Navigation()
+    /// What is copied on the connected devices.
+    let clipboard = ClipboardSync()
     /// The screens of the connected devices.
     @ObservationIgnored private(set) lazy var mirrors = ScreenMirrors { [weak self] id, receiver in
         await self?.connections?.mirror(id, to: receiver) ?? .offline
@@ -45,6 +47,12 @@ final class AppServices {
     /// Opens the window, or brings it to the front. Only a view can do that, so one sets it.
     @ObservationIgnored var showWindow: () -> Void = {}
     @ObservationIgnored private var wakefulness: (any NSObjectProtocol)?
+
+    func turnClipboard(_ on: Bool, for id: String) {
+        clipboard.turn(on, for: id)
+        // Asks for the clipboard, or no longer.
+        connections?.refresh(id)
+    }
 
     func controlAccess(of id: String) -> ControlAccess {
         switch connections?.allowsControl(id) {
@@ -166,6 +174,9 @@ final class AppServices {
             }
         )
         self.banners = banners
+        connections.wantsClipboard = clipboard.isOn
+        connections.onCopy = { [clipboard] id, text in clipboard.received(text, from: id) }
+        connections.onDisconnect = clipboard.disconnected
         let callPanel = CallPanel(source: .init(
             devices: { connections.devices }, line: connections.line, watchedDeviceId: { [navigation] in navigation.watchedCallsId },
             canText: { connections.textsState(of: $0)?.access == true },

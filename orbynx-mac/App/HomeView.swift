@@ -24,6 +24,10 @@ struct HomeView<LinkScreen: View>: View {
     let phoneWindows: PhoneWindows
     let canMirror: (_ deviceId: String) -> Bool
     let control: (_ deviceId: String) -> ControlAccess
+    let clipboard: ClipboardSync
+    /// Whether a device shares its clipboard. `nil` until it says so.
+    let sharesClipboard: (_ deviceId: String) -> Bool?
+    let onTurnClipboard: (_ on: Bool, _ deviceId: String) -> Void
     /// The notifications of a device.
     let inbox: (_ deviceId: String) -> NotificationInbox?
     /// The calls that a device has now.
@@ -80,6 +84,7 @@ struct HomeView<LinkScreen: View>: View {
             downloads.keep(only: new)
             phoneWindows.keep(only: new)
             mirrors.keep(only: new)
+            clipboard.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
             navigation.deviceId = added
             navigation.page = .dashboard
@@ -124,8 +129,8 @@ struct HomeView<LinkScreen: View>: View {
                             device: device, browser: callBrowsers.model(for: device.id) { CallBrowser(deviceId: device.id, source: calls) },
                             line: line, messages: messages
                         )
-                    } else {
-                        PlannedPageView(page: page)
+                    } else if page == .clipboard {
+                        ClipboardView(device: device, sync: clipboard, access: sharesClipboard(device.id)) { onTurnClipboard($0, device.id) }
                     }
                 }
                 .id("\(page.id) \(device.id)")
