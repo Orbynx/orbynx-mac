@@ -51,6 +51,9 @@ nonisolated final class ScreenStream: Sendable {
         send(.startMirror(.init(id: id)))
     }
 
+    /// The screen that this Mac shows now. Before the first frame, there is nothing to control.
+    var shownId: Int32? { video.withLock { $0?.isStarted == true ? $0?.id : nil } }
+
     /// Stops the video, also on the phone. Does nothing if it is over.
     func stop(_ id: Int32, because end: MirrorEnd = .cancelled) {
         if finish(id, end) { send(.stopMirror(.init(id: id))) }

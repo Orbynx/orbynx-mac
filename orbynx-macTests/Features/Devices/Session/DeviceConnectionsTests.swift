@@ -415,4 +415,55 @@ final class DeviceConnectionsTests {
         phone.session?.close()
         try await eventually("gone") { !connections.canMirror("phone-1") }
     }
+
+    // MARK: - Control
+
+    @Test func onlyAPhoneThatAllowsItIsControlledAndOnlyWhileItsScreenIsShown() async throws {
+        let phone = try await linkedPhone()
+        defer { phone.stop() }
+        final class Screen: ScreenReceiver {
+            nonisolated func start(_ video: MirrorVideo) throws(MirrorEnd) {}
+            nonisolated func show(_ frame: Data) throws(MirrorEnd) -> Bool { true }
+        }
+        func inputs() -> [PeerMessage.Content] {
+            phone.received.filter {
+                switch $0 {
+                case .touchScreen, .pressKey, .typeText: true
+                default: false
+                }
+            }
+        }
+        try await eventually("connected") { status() == .connected && phone.subscriptions == 1 }
+        #expect(connections.allowsControl("phone-1") == nil, "an older app")
+        try await phone.session?.send(.mirrorReady(.init()))
+        try await phone.session?.send(PeerMessageTests.control(false))
+        try await eventually("not allowed") { connections.allowsControl("phone-1") == false && connections.canMirror("phone-1") }
+
+        phone.answerMirror = { message in
+            guard message == .startMirror(.init(id: 1)) else { return [] }
+            var video = PeerMessageTests.screen
+            video.id = 1
+            return [.mirrorVideo(video), PeerMessageTests.frame(1, Data("a".utf8), key: true, id: 1)]
+        }
+        let mirror = Task { await connections.mirror("phone-1", to: Screen()) }
+        try await eventually("shown") { phone.received.contains(.mirrorFrameReceived(.init(id: 1, number: 1, needsKey: false))) }
+        connections.control("phone-1", .key(.home))
+        try await phone.session?.send(PeerMessageTests.control(true))
+        try await eventually("allowed") { connections.allowsControl("phone-1") == true }
+        let done: [ControlInput] = [
+            .touch(.down, at: CGPoint(x: 5, y: 6), in: CGSize(width: 864, height: 1920), time: 1), .key(.volumeUp), .text("hi"),
+        ]
+        for input in done { connections.control("phone-1", input) }
+        try await eventually("done in its order") { inputs() == done.flatMap { $0.messages(for: 1) } }
+
+        mirror.cancel()
+        _ = await mirror.value
+        connections.control("phone-1", .key(.back))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(inputs().count == 3, "the screen isn't shown any more")
+
+        bonjour.listed["phone-1"] = []
+        phone.session?.close()
+        try await eventually("gone") { connections.allowsControl("phone-1") == nil }
+    }
 }

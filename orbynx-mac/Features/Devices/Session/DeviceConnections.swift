@@ -23,6 +23,8 @@ final class DeviceConnections {
 
     /// The connected phones that can show their screen on this Mac.
     private var mirrorable: Set<String> = []
+    /// The connected phones that this Mac can control, and whether their users allow it.
+    private var controllable: [String: Bool] = [:]
 
     /// What each connected phone last said about its texts. Not in
     /// `LinkedDevice`, for the same reason as the notifications.
@@ -122,6 +124,7 @@ final class DeviceConnections {
         reports[id] = nil
         textsStates[id] = nil
         mirrorable.remove(id)
+        controllable[id] = nil
         inboxes.removeValue(forKey: id)?.forget()
         // A running attempt notices by itself, also in the middle of connecting.
         sessions[id]?.unlink()
@@ -180,6 +183,15 @@ final class DeviceConnections {
     func mirror(_ id: String, to receiver: any ScreenReceiver) async -> MirrorEnd {
         guard mirrorable.contains(id), let session = sessions[id] else { return .offline }
         return await session.mirror(to: receiver)
+    }
+
+    /// Whether the user of a connected device allows this Mac to control it.
+    /// `nil` if it isn't connected, and for an older phone app.
+    func allowsControl(_ id: String) -> Bool? { controllable[id] }
+
+    /// Touches, types or presses a button on a device whose screen is shown. See `DeviceSession.control`.
+    func control(_ id: String, _ input: ControlInput) {
+        if controllable[id] == true { sessions[id]?.control(input) }
     }
 
     /// `nil` while the device isn't connected, and for a phone app that doesn't
@@ -247,6 +259,7 @@ final class DeviceConnections {
         sessions = [:]
         textsStates = [:]
         mirrorable = []
+        controllable = [:]
         connecting = []
     }
 
@@ -326,6 +339,7 @@ final class DeviceConnections {
                 sessions[id] = nil
                 textsStates[id] = nil
                 mirrorable.remove(id)
+                controllable[id] = nil
                 // When it was last there. It may be removed by now.
                 try? store.recordConnection(deviceId: id)
             }
@@ -337,6 +351,7 @@ final class DeviceConnections {
             case .battery(let status): reports[id, default: Reports()].battery = status
             case .screenTime(let screenTime): reports[id, default: Reports()].screenTime = screenTime
             case .mirrorReady: mirrorable.insert(id)
+            case .control(let access): controllable[id] = access
             case .notificationSync(let sync): inbox(of: id).sync(sync)
             case .notificationPosted(let notification): inbox(of: id).post(notification)
             case .notificationsRemoved(let ids): inbox(of: id).remove(ids)

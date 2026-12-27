@@ -18,6 +18,8 @@ final class DeviceSession {
         case textsChanged(TextsChange)
         /// It can show its screen on this Mac.
         case mirrorReady
+        /// Whether its user allows this Mac to control it while it shows its screen.
+        case control(access: Bool)
     }
 
     /// Tells it apart from earlier sessions with the same phone.
@@ -185,6 +187,7 @@ final class DeviceSession {
             askForThumbnails()
         case .textsChanged(let change): onReport(.textsChanged(change))
         case .mirrorReady: onReport(.mirrorReady)
+        case .controlState(let state): onReport(.control(access: state.access))
         case .conversations(let list) where list.isValid: answer(\.conversationRequests, list.id, with: .success(list.page))
         case .texts(let list) where list.isValid: answer(\.textRequests, list.id, with: .success(list.page))
         case .contacts(let list) where list.isValid: answer(\.contactRequests, list.id, with: .success(list.page))
@@ -473,6 +476,14 @@ final class DeviceSession {
         } onCancel: {
             screen.stop(id)
         }
+    }
+
+    /// Does something with the screen that `mirror` shows. There is no answer:
+    /// the user sees it. Does nothing while no screen is shown. Needs a phone
+    /// that has sent `controlState`: an older one would end the session.
+    func control(_ input: ControlInput) {
+        guard !isOver, let id = screen.shownId else { return }
+        for message in input.messages(for: id) { queue.yield(message) }
     }
 
     /// Tells the phone that it is not linked any more, then ends the session.
