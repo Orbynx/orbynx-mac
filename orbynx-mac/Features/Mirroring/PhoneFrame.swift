@@ -1,3 +1,4 @@
+import OrbynxProtocol
 import SwiftUI
 
 /// The measures of a drawn phone around a screen, in points.
@@ -19,7 +20,7 @@ nonisolated struct PhoneMetrics: Equatable {
     init(shape: ScreenShape, fitting space: CGSize) {
         // Everything grows with the short side, so the phone doesn't change when it is turned.
         let short = min(shape.size.width, shape.size.height)
-        let (bezel, rim, button) = (short * 0.026, short * 0.013, short * 0.009)
+        let (bezel, rim, button) = (short * 0.026, short * 0.013, short * 0.014)
         let border = 2 * (bezel + rim + button)
         let scale = max(0.01, min(space.width / (shape.size.width + border), space.height / (shape.size.height + border)))
         self.scale = scale
@@ -38,7 +39,11 @@ struct PhoneFrame<Content: View>: View {
     var isLit = false
     /// In its own window. A click on a wide shadow would not reach the app behind it.
     var isFloating = false
+    /// Presses a button of the real phone. `nil` while the drawn ones do nothing.
+    var onKey: ((PressKey.Key) -> Void)?
     @ViewBuilder var content: Content
+
+    @State private var sideButtons = SideButtons()
 
     var body: some View {
         let outer = rounded(metrics.bezel + metrics.rim)
@@ -56,6 +61,7 @@ struct PhoneFrame<Content: View>: View {
             .frame(width: metrics.screen.width, height: metrics.screen.height)
             .clipShape(rounded(0))
         }
+        .overlay { if onKey != nil { buttonZones } }
         .frame(width: metrics.bodySize.width, height: metrics.bodySize.height)
         .background {
             outer.fill(.black)
@@ -97,34 +103,100 @@ struct PhoneFrame<Content: View>: View {
             }
             .frame(width: size.width, height: size.height)
             .offset(x: hole.minX * metrics.scale, y: hole.minY * metrics.scale)
+            .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 
     // MARK: - Buttons
 
-    /// The volume and the power button, half behind the body.
+    /// Half behind the body. A pressed one goes in.
     private var buttons: some View {
-        let long = max(metrics.bodySize.width, metrics.bodySize.height)
-        return ZStack {
-            key(length: long * 0.125, at: -long * 0.19)
-            key(length: long * 0.07, at: -long * 0.055)
+        ForEach(SideButtons.Button.allCases) { button in
+            let isPressed = sideButtons.pressed == button
+            let isBright = sideButtons.hovered == button && onKey != nil
+            let place = PhoneButtonPlace(button, shape: shape, metrics: metrics)
+            RoundedRectangle(cornerRadius: metrics.button, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x7B7D84), Color(hex: 0x3E4046)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay { RoundedRectangle(cornerRadius: metrics.button, style: .continuous).fill(Theme.highlight.opacity(isBright ? 0.75 : 0)) }
+                .frame(width: place.key.width, height: place.key.height)
+                .offset(x: place.key.midX, y: place.key.midY)
+                .offset(isPressed ? place.pressed : .zero)
+                .animation(.easeOut(duration: 0.12), value: isPressed)
+                .animation(.easeOut(duration: 0.15), value: isBright)
         }
         .accessibilityHidden(true)
     }
 
-    private func key(length: CGFloat, at position: CGFloat) -> some View {
-        let thickness = metrics.button * 4
-        let (width, height) = (metrics.bodySize.width, metrics.bodySize.height)
-        let out = metrics.button - thickness / 2
-        // Turned to the left, the top of the phone is on the left. So `position` runs from there.
-        let (size, offset): (CGSize, CGSize) = switch shape.buttonSide {
-        case .minYEdge: (.init(width: length, height: thickness), .init(width: position, height: -height / 2 - out))
-        case .maxYEdge: (.init(width: length, height: thickness), .init(width: -position, height: height / 2 + out))
-        default: (.init(width: thickness, height: length), .init(width: width / 2 + out, height: position))
+    /// Where they are pressed. The buttons are thin, so this takes the edge of the phone too.
+    private var buttonZones: some View {
+        ForEach(SideButtons.Button.allCases) { button in
+            let zone = PhoneButtonPlace(button, shape: shape, metrics: metrics).zone
+            Color.clear
+                .contentShape(Rectangle())
+                .frame(width: zone.width, height: zone.height)
+                .onHover { isInside in
+                    if isInside { sideButtons.hovered = button } else if sideButtons.hovered == button { sideButtons.hovered = nil }
+                }
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in sideButtons.press(button) { onKey?($0) } }
+                    .onEnded { _ in sideButtons.release { onKey?($0) } })
+                .help(button.help)
+                .accessibilityElement()
+                .accessibilityLabel(button.name)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction {
+                    sideButtons.press(button) { onKey?($0) }
+                    sideButtons.release { onKey?($0) }
+                }
+                .accessibilityActions { if button == .power { Button("Power Menu") { onKey?(.powerMenu) } } }
+                .offset(x: zone.midX, y: zone.midY)
         }
-        return RoundedRectangle(cornerRadius: metrics.button, style: .continuous)
-            .fill(LinearGradient(colors: [Color(hex: 0x7B7D84), Color(hex: 0x3E4046)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .frame(width: size.width, height: size.height)
-            .offset(offset)
+        // It could not be released any more.
+        .onDisappear { sideButtons.release { _ in } }
+    }
+}
+
+/// Where a button of the drawn phone is, from the middle of the phone.
+nonisolated struct PhoneButtonPlace {
+    let key: CGRect
+    /// Where it can be pressed.
+    let zone: CGRect
+    /// How far it goes in.
+    let pressed: CGSize
+
+    init(_ button: SideButtons.Button, shape: ScreenShape, metrics: PhoneMetrics) {
+        let (width, height) = (metrics.bodySize.width, metrics.bodySize.height)
+        let long = max(width, height)
+        // From the middle to the top of the phone, and how long they are.
+        let (position, length): (CGFloat, CGFloat) = switch button {
+        case .volumeUp: (-0.232, 0.070)
+        case .volumeDown: (-0.156, 0.070)
+        case .power: (-0.050, 0.076)
+        }
+        let thickness = metrics.button * 4
+        let out = metrics.button - thickness / 2
+        // The volume buttons touch each other, so the zones must not be longer.
+        let edge = metrics.bezel + metrics.rim
+        let depth = max(14, metrics.button + edge)
+        /// - Parameters:
+        ///   - along: from the middle to the top.
+        ///   - across: from the edge of the phone outwards.
+        func rect(along: CGFloat, across: CGFloat, length: CGFloat, depth: CGFloat) -> CGRect {
+            // Turned to the left, the top of the phone is on the left. So `along` runs from there.
+            let (center, size): (CGPoint, CGSize) = switch shape.buttonSide {
+            case .minYEdge: (CGPoint(x: along, y: -height / 2 - across), CGSize(width: length, height: depth))
+            case .maxYEdge: (CGPoint(x: -along, y: height / 2 + across), CGSize(width: length, height: depth))
+            default: (CGPoint(x: width / 2 + across, y: along), CGSize(width: depth, height: length))
+            }
+            return CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
+        }
+        key = rect(along: position * long, across: out, length: length * long, depth: thickness)
+        zone = rect(along: position * long, across: metrics.button + 4 - (depth + 4) / 2, length: length * long, depth: depth + 4)
+        let travel = metrics.button * 0.65
+        pressed = switch shape.buttonSide {
+        case .minYEdge: CGSize(width: 0, height: travel)
+        case .maxYEdge: CGSize(width: 0, height: -travel)
+        default: CGSize(width: -travel, height: 0)
+        }
     }
 }

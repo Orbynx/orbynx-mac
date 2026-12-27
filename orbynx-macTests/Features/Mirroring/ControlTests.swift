@@ -147,4 +147,48 @@ struct ControlTests {
         let long = TypeText.parts(of: String(repeating: "é", count: 50_000))
         #expect(long.count == 20 && long.allSatisfy { $0.utf16.count == 1000 })
     }
+
+    // MARK: - The buttons
+
+    @Test func theVolumeGoesOnWhileItsButtonIsHeld() async throws {
+        let buttons = SideButtons(holdDelay: .milliseconds(30), repeatDelay: .milliseconds(10))
+        var keys: [PressKey.Key] = []
+        buttons.press(.volumeUp) { keys.append($0) }
+        buttons.press(.volumeUp) { keys.append($0) }
+        #expect(keys == [.volumeUp] && buttons.pressed == .volumeUp)
+        try await eventually("again") { keys.count >= 3 }
+        buttons.release { keys.append($0) }
+        let count = keys.count
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(keys.count == count && buttons.pressed == nil && Set(keys) == [.volumeUp])
+    }
+
+    @Test func thePowerButtonHasAMenuWhenHeld() async throws {
+        let buttons = SideButtons(holdDelay: .milliseconds(30))
+        var keys: [PressKey.Key] = []
+        buttons.press(.power) { keys.append($0) }
+        #expect(keys.isEmpty)
+        buttons.release { keys.append($0) }
+        #expect(keys == [.power])
+        buttons.press(.power) { keys.append($0) }
+        try await eventually("menu") { keys.count == 2 }
+        buttons.release { keys.append($0) }
+        #expect(keys == [.power, .powerMenu], "and the screen stays on")
+    }
+
+    @Test(arguments: [CGSize(width: 1080, height: 2340), CGSize(width: 2340, height: 1080)])
+    func theButtonsDoNotCoverEachOther(pixels: CGSize) {
+        for camera in [CGRect(x: 40, y: 500, width: 70, height: 70), CGRect(x: 2200, y: 500, width: 70, height: 70)] {
+            let shape = ScreenShape(size: pixels, cornerRadius: 118, cutouts: [camera])
+            let metrics = PhoneMetrics(shape: shape, fitting: CGSize(width: 500, height: 500))
+            let places = SideButtons.Button.allCases.map { PhoneButtonPlace($0, shape: shape, metrics: metrics) }
+            for (index, place) in places.enumerated() {
+                #expect(min(place.zone.width, place.zone.height) >= 14)
+                for other in places[(index + 1)...] {
+                    let common = place.zone.insetBy(dx: 0.1, dy: 0.1).intersection(other.zone.insetBy(dx: 0.1, dy: 0.1))
+                    #expect(common.isNull)
+                }
+            }
+        }
+    }
 }
