@@ -14,6 +14,13 @@
 #   scripts/install.sh --pair                 # the first time: pair with the phone, then install
 #   scripts/install.sh 192.168.1.5:37123      # if it isn't found: the address that the phone shows
 #
+# Installs nothing, also with --usb, --wireless or an address:
+#   scripts/install.sh --call-audio           # let Orbynx mute the phone's calls, and choose their microphone
+#
+# Android has no switch for that in its settings. The option gives the app the
+# right to manage ongoing calls (the app-op MANAGE_ONGOING_CALLS). To take it back:
+#   adb shell appops set com.orbynx.orbynx_android MANAGE_ONGOING_CALLS default
+#
 # On the phone, open Settings > Developer options and turn on USB debugging or
 # Wireless debugging. Wireless needs the phone and this Mac on the same Wi-Fi
 # network. Emulators are left alone. To pick one device (`adb devices` lists them):
@@ -35,6 +42,7 @@ only_mac=false
 usb=false
 wireless=false
 pair=false
+call_audio=false
 address=""
 for arg in "$@"; do
   case "$arg" in
@@ -43,6 +51,7 @@ for arg in "$@"; do
     --usb) usb=true ;;
     --wireless) wireless=true ;;
     --pair) pair=true; wireless=true ;;
+    --call-audio) call_audio=true ;;
     -h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *:*) address="$arg"; wireless=true ;;
     *) echo "error: unknown option '$arg' (see --help)" >&2; exit 2 ;;
@@ -53,6 +62,7 @@ usage_error() { echo "error: $1 (see --help)" >&2; exit 2; }
 if $only_android && $only_mac; then usage_error "leave out both --android and --mac to install on both"; fi
 if $usb && $wireless; then usage_error "--usb can't be used with --wireless, --pair or an address"; fi
 if $only_mac && { $usb || $wireless; }; then usage_error "--mac installs nothing on the phone, so it takes no other option"; fi
+if $call_audio && { $only_android || $only_mac; }; then usage_error "--call-audio installs nothing, so leave out --android and --mac"; fi
 
 fail() { echo "error: $1" >&2; exit 1; }
 
@@ -173,6 +183,34 @@ install_android() {
   done <<< "$phones"
 }
 
+allow_call_audio() {
+  [[ -x "$adb" ]] || fail "no adb at $adb; install the Android SDK or set ANDROID_HOME"
+  if $pair; then pair_phone; fi
+  echo "Looking for the phone…"
+  local phones serial output
+  phones=$(find_phones) || phone_not_found
+  while read -r serial; do
+    output=$("$adb" -s "$serial" shell appops set "$package" MANAGE_ONGOING_CALLS allow < /dev/null 2>&1) || {
+      if [[ "$output" == *MANAGE_APP_OPS_MODES* ]]; then
+        fail "$serial doesn't let adb change permissions
+  - OPPO, OnePlus and realme: on the phone, open Settings > Developer options, and turn on \"Disable permission monitoring\" at the very bottom.
+    Until it is off again, any computer that the phone allows for debugging can change permissions of its apps.
+  - Then run this again. After that, turn it off again."
+      fi
+      head -3 <<< "$output" >&2
+      fail "$serial refused it. Is Orbynx installed there?"
+    }
+    # Some phones ignore it without an error.
+    "$adb" -s "$serial" shell appops get "$package" MANAGE_ONGOING_CALLS < /dev/null | grep -q allow ||
+      fail "$serial did not keep the setting"
+    echo "Orbynx on ${serial} may handle the sound of calls now. It starts with the next call."
+  done <<< "$phones"
+}
+
+if $call_audio; then
+  allow_call_audio
+  exit 0
+fi
 if ! $only_mac; then install_android; fi
 if ! $only_android; then scripts/run.sh --no-log; fi
 echo "Done."
