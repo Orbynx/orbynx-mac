@@ -167,7 +167,8 @@ install_android() {
     # read the list of phones, which is this loop's input.
     "$adb" -s "$serial" install -r "$project/app/build/outputs/apk/debug/app-debug.apk" < /dev/null > /dev/null ||
       fail "could not install on $serial"
-    "$adb" -s "$serial" shell am start -n "$package/.app.MainActivity" < /dev/null > /dev/null 2>&1 ||
+    # Anew: a settings page that Orbynx had opened would only come back, without Orbynx.
+    "$adb" -s "$serial" shell am start --activity-clear-task -n "$package/.app.MainActivity" < /dev/null > /dev/null 2>&1 ||
       echo "Installed, but it could not be opened. Open Orbynx on the phone yourself."
   done <<< "$phones"
 }
