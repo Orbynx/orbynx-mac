@@ -16,6 +16,8 @@ final class DeviceSession {
         case notificationPosted(PhoneNotification)
         case notificationsRemoved([String])
         case textsChanged(TextsChange)
+        /// It can show its screen on this Mac.
+        case mirrorReady
     }
 
     /// Tells it apart from earlier sessions with the same phone.
@@ -75,6 +77,9 @@ final class DeviceSession {
     /// The files on their way. Handled off the main actor.
     private let transfers: FileTransfers
     private var lastTransfer: Int32 = 0
+    /// The phone's screen. Handled off the main actor too.
+    private let screen: ScreenStream
+    private var lastMirror: Int32 = 0
     private var onReport: (Report) -> Void = { _ in }
     private var isOver = false
 
@@ -83,6 +88,7 @@ final class DeviceSession {
         self.phone = phone
         (outbox, queue) = AsyncStream.makeStream()
         transfers = FileTransfers { [queue] in queue.yield($0) }
+        screen = ScreenStream { [queue] in queue.yield($0) }
     }
 
     /// Greets the phone at the other end of `channel`, whose handshake proved
@@ -124,6 +130,7 @@ final class DeviceSession {
             channel.close()
             isOver = true
             transfers.end()
+            screen.end()
             let listRequests = [Int32](fileRequests.keys) + photoRequests.keys + albumRequests.keys
                 + conversationRequests.keys + textRequests.keys + contactRequests.keys
             for id in listRequests { listFailed(id, .disconnected) }
@@ -149,18 +156,19 @@ final class DeviceSession {
             }
             // Not on the main actor: a file comes in hundreds of messages each
             // second. While one is written to the disk, nothing more is read,
-            // so the phone never sends faster than this Mac can save.
-            group.addTask { [channel, transfers] in
+            // so the phone never sends faster than this Mac can save. The
+            // same goes for the frames of its screen.
+            group.addTask { [channel, transfers, screen] in
                 while true {
                     let message = try await channel.receive(timeout: silence)
-                    if try !transfers.handle(message) { try await self.handle(message) }
+                    if try !transfers.handle(message), try !screen.handle(message) { try await self.handle(message) }
                 }
             }
             try await group.next()
         }
     }
 
-    /// Everything but the content of files. On the main actor, like everyone
+    /// Everything but the content of files and of the screen. On the main actor, like everyone
     /// who waits for an answer.
     private func handle(_ message: PeerMessage.Content) throws {
         switch message {
@@ -176,6 +184,7 @@ final class DeviceSession {
             answerThumbnail(thumbnail.id, with: thumbnail.jpeg.isEmpty ? nil : thumbnail.jpeg)
             askForThumbnails()
         case .textsChanged(let change): onReport(.textsChanged(change))
+        case .mirrorReady: onReport(.mirrorReady)
         case .conversations(let list) where list.isValid: answer(\.conversationRequests, list.id, with: .success(list.page))
         case .texts(let list) where list.isValid: answer(\.textRequests, list.id, with: .success(list.page))
         case .contacts(let list) where list.isValid: answer(\.contactRequests, list.id, with: .success(list.page))
@@ -440,6 +449,30 @@ final class DeviceSession {
         } onCancel: {
             transfers.cancel(id)
         }.get()
+    }
+
+    /// Asks the phone for its screen, and hands the video to `receiver` as it
+    /// arrives. Needs `run`, and a phone that has sent `mirrorReady`: an older
+    /// one would end the session. The phone's user must allow it first, which
+    /// can take a while. A new call ends the last one.
+    ///
+    /// Cancelling the task stops the phone too. `receiver` can still get one
+    /// last frame then.
+    ///
+    /// - Returns: why there is no video any more.
+    func mirror(to receiver: any ScreenReceiver) async -> MirrorEnd {
+        guard !isOver else { return .disconnected }
+        lastMirror += 1
+        let id = lastMirror
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                screen.start(id, to: receiver, continuation)
+                // Cancelled before it was added.
+                if Task.isCancelled { screen.stop(id) }
+            }
+        } onCancel: {
+            screen.stop(id)
+        }
     }
 
     /// Tells the phone that it is not linked any more, then ends the session.

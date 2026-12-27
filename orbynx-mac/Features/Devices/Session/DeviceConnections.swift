@@ -21,6 +21,9 @@ final class DeviceConnections {
     /// The last reports of each phone. Kept after it leaves, but never saved.
     private var reports: [String: Reports] = [:]
 
+    /// The connected phones that can show their screen on this Mac.
+    private var mirrorable: Set<String> = []
+
     /// What each connected phone last said about its texts. Not in
     /// `LinkedDevice`, for the same reason as the notifications.
     private var textsStates: [String: TextsState] = [:]
@@ -118,6 +121,7 @@ final class DeviceConnections {
         removedThisMac.remove(id)
         reports[id] = nil
         textsStates[id] = nil
+        mirrorable.remove(id)
         inboxes.removeValue(forKey: id)?.forget()
         // A running attempt notices by itself, also in the middle of connecting.
         sessions[id]?.unlink()
@@ -167,6 +171,15 @@ final class DeviceConnections {
     /// A small picture of a photo. See `DeviceSession.thumbnail`.
     func thumbnail(of photoId: String, on id: String) async -> Data? {
         await sessions[id]?.thumbnail(of: photoId)
+    }
+
+    /// Whether a device is connected and can show its screen. An older phone app can't.
+    func canMirror(_ id: String) -> Bool { mirrorable.contains(id) }
+
+    /// Shows the screen of a connected device. See `DeviceSession.mirror`.
+    func mirror(_ id: String, to receiver: any ScreenReceiver) async -> MirrorEnd {
+        guard mirrorable.contains(id), let session = sessions[id] else { return .offline }
+        return await session.mirror(to: receiver)
     }
 
     /// `nil` while the device isn't connected, and for a phone app that doesn't
@@ -233,6 +246,7 @@ final class DeviceConnections {
         attempts = [:]
         sessions = [:]
         textsStates = [:]
+        mirrorable = []
         connecting = []
     }
 
@@ -311,6 +325,7 @@ final class DeviceConnections {
             if sessions[id] === session {
                 sessions[id] = nil
                 textsStates[id] = nil
+                mirrorable.remove(id)
                 // When it was last there. It may be removed by now.
                 try? store.recordConnection(deviceId: id)
             }
@@ -321,6 +336,7 @@ final class DeviceConnections {
             switch report {
             case .battery(let status): reports[id, default: Reports()].battery = status
             case .screenTime(let screenTime): reports[id, default: Reports()].screenTime = screenTime
+            case .mirrorReady: mirrorable.insert(id)
             case .notificationSync(let sync): inbox(of: id).sync(sync)
             case .notificationPosted(let notification): inbox(of: id).post(notification)
             case .notificationsRemoved(let ids): inbox(of: id).remove(ids)

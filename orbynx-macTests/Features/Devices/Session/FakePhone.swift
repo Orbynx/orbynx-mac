@@ -37,6 +37,9 @@ final class FakePhone {
     /// What it answers when it is asked for a file.
     var answerDownload: (FileDownloadRequest) -> [PeerMessage.Content] = { _ in [] }
 
+    /// What it answers when it is asked for its screen, and after each frame that the Mac got.
+    var answerMirror: (PeerMessage.Content) -> [PeerMessage.Content] = { _ in [] }
+
     private(set) var handshakes = 0
     /// Every message after the handshake, from all channels.
     private(set) var received: [PeerMessage.Content] = []
@@ -59,7 +62,7 @@ final class FakePhone {
     var details: DeviceDescription { .init(id: id, name: name, model: "Google Pixel 9", os: "Android 17", kind: .phone) }
     var pings: Int { received.count { $0 == .ping(.init()) } }
     var greetings: Int { received.count { if case .hello = $0 { true } else { false } } }
-    var subscriptions: Int { received.count { $0 == .subscribe(.init(topics: [.battery, .screenTime, .notifications, .texts])) } }
+    var subscriptions: Int { received.count { $0 == .subscribe(.init(topics: [.battery, .screenTime, .notifications, .texts, .mirroring])) } }
 
     /// Links it with a Mac.
     @discardableResult
@@ -102,6 +105,8 @@ final class FakePhone {
                 for answer in answerPhotos(message) { try await channel.send(answer) }
             case .listConversations, .listTexts, .listContacts, .sendText:
                 for answer in answerTexts(message) { try await channel.send(answer) }
+            case .startMirror, .mirrorFrameReceived:
+                for answer in answerMirror(message) { try await channel.send(answer) }
             default: break
             }
             if case .listFiles(let request) = message { for answer in answerFiles(request) { try await channel.send(answer) } }

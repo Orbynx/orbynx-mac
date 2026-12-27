@@ -391,4 +391,28 @@ final class DeviceConnectionsTests {
         connections.linked("phone-1")
         try await eventually("connected") { status() == .connected && new.session != nil }
     }
+
+    // MARK: - Mirroring
+
+    @Test func onlyAPhoneThatSaysSoIsAskedForItsScreen() async throws {
+        let phone = try await linkedPhone()
+        defer { phone.stop() }
+        final class Nobody: ScreenReceiver {
+            nonisolated func start(_ video: MirrorVideo) throws(MirrorEnd) {}
+            nonisolated func show(_ frame: Data) throws(MirrorEnd) -> Bool { true }
+        }
+        try await eventually("connected") { status() == .connected && phone.subscriptions == 1 }
+        #expect(!connections.canMirror("phone-1"), "an older app")
+        #expect(await connections.mirror("phone-1", to: Nobody()) == .offline)
+        #expect(!phone.received.contains(.startMirror(.init(id: 1))), "it would end the session")
+
+        try await phone.session?.send(.mirrorReady(.init()))
+        try await eventually("ready") { connections.canMirror("phone-1") }
+        phone.answerMirror = { _ in [PeerMessageTests.ended(.declined, id: 1)] }
+        #expect(await connections.mirror("phone-1", to: Nobody()) == .declined)
+
+        bonjour.listed["phone-1"] = []
+        phone.session?.close()
+        try await eventually("gone") { !connections.canMirror("phone-1") }
+    }
 }
