@@ -461,6 +461,74 @@ struct DeviceSessionTests {
         await #expect(throws: TextSendError.offline) { try await session.send("Hi", to: "123") }
     }
 
+    // MARK: - Calls
+
+    @Test func handlesCalls() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        defer { run.cancel() }
+        var failure: CallResult.Failure?
+        phone.answerCalls = { message in
+            switch message {
+            case .listCalls(let request): [.calls(.init(id: request.id, page: .init(items: [.init(id: "1", kind: .missed, time: 1)], total: 1)))]
+            case .placeCall(let request): [.callResult(.init(request: request.request, failure: failure))]
+            case .controlCall(let request): [.callResult(.init(request: request.request, failure: failure))]
+            case .changeCallAudio(let request): [.callResult(.init(request: request.request, failure: failure))]
+            default: []
+            }
+        }
+        #expect(try await session.calls(matching: "maya", missed: true, page: .init(limit: 5)).items.map(\.id) == ["1"])
+        #expect(phone.received.last == .listCalls(.init(id: 1, page: .init(limit: 5), query: "maya", missed: true)))
+        try await session.placeCall(to: "+15550100")
+        try await session.control(call: "c1", .answer)
+        try await session.setCallMuted(true)
+        try await session.useCallDevice("b1")
+        #expect(phone.received.suffix(4) == [
+            .placeCall(.init(request: 1, to: "+15550100")), .controlCall(.init(request: 2, call: "c1", action: .answer)),
+            .changeCallAudio(.init(request: 3, muted: true)), .changeCallAudio(.init(request: 4, device: "b1")),
+        ])
+        for (answer, error) in [(CallResult.Failure.noAccess, CallError.noAccess), (.gone, .gone), (.failed, .failed)] {
+            failure = answer
+            await #expect(throws: error) { try await session.control(call: "c1", .end) }
+        }
+        // The phone would end the session, so it is never asked.
+        let asked = phone.received.count
+        for number in ["", "12", "555 0100", "*#06#"] { await #expect(throws: CallError.failed) { try await session.placeCall(to: number) } }
+        #expect(phone.received.count == asked)
+    }
+
+    @Test func callsWithoutAnAnswerEnd() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let session = try await open(phone)
+        let run = Task { try await session.run() }
+        // One that nobody waits for any more still counts at the phone.
+        let waiting = (1...16).map { number in Task { try await session.control(call: "c\(number)", .end) } }
+        try await eventually("all on their way") { phone.received.count { if case .controlCall = $0 { true } else { false } } == 16 }
+        await #expect(throws: CallError.failed) { try await session.control(call: "c", .end) }
+        phone.session?.close()
+        for command in waiting { await #expect(throws: CallError.disconnected) { try await command.value } }
+        _ = await run.result
+        await #expect(throws: CallError.offline) { try await session.control(call: "c", .end) }
+    }
+
+    @Test func callsOutsideTheContractEndTheSession() async throws {
+        let phone = try await FakePhone()
+        defer { phone.stop() }
+        let twice = PhoneCall(id: "c1", state: .ringing)
+        for message in [
+            PeerMessage.Content.callState(.init(access: true, calls: [twice, twice])), .callState(.init(access: true, calls: [.init(id: "", state: .active)])),
+            .calls(.init(id: 1, page: .init(items: [.init(id: "1", kind: .missed, time: -1)], total: 1))),
+        ] {
+            let session = try await open(phone)
+            let run = Task { try await session.run() }
+            try await phone.session?.send(message)
+            await #expect(throws: SecureChannelError.unexpectedMessage) { try await run.value }
+        }
+    }
+
     /// Many times: hanging up too early loses the message only sometimes.
     @Test func unlinkingAlwaysReachesThePhone() async throws {
         let phone = try await FakePhone()

@@ -34,6 +34,9 @@ final class FakePhone {
     /// What it answers when it is asked for conversations, texts or contacts, or to send a text.
     var answerTexts: (PeerMessage.Content) -> [PeerMessage.Content] = { _ in [] }
 
+    /// What it answers when it is asked for its history of calls, or to do something with one.
+    var answerCalls: (PeerMessage.Content) -> [PeerMessage.Content] = { _ in [] }
+
     /// What it answers when it is asked for a file.
     var answerDownload: (FileDownloadRequest) -> [PeerMessage.Content] = { _ in [] }
 
@@ -62,7 +65,7 @@ final class FakePhone {
     var details: DeviceDescription { .init(id: id, name: name, model: "Google Pixel 9", os: "Android 17", kind: .phone) }
     var pings: Int { received.count { $0 == .ping(.init()) } }
     var greetings: Int { received.count { if case .hello = $0 { true } else { false } } }
-    var subscriptions: Int { received.count { $0 == .subscribe(.init(topics: [.battery, .screenTime, .notifications, .texts, .mirroring, .control])) } }
+    var subscriptions: Int { received.count { $0 == .subscribe(.init(topics: [.battery, .screenTime, .notifications, .texts, .mirroring, .control, .calls])) } }
 
     /// Links it with a Mac.
     @discardableResult
@@ -105,6 +108,8 @@ final class FakePhone {
                 for answer in answerPhotos(message) { try await channel.send(answer) }
             case .listConversations, .listTexts, .listContacts, .sendText:
                 for answer in answerTexts(message) { try await channel.send(answer) }
+            case .listCalls, .placeCall, .controlCall, .changeCallAudio:
+                for answer in answerCalls(message) { try await channel.send(answer) }
             case .startMirror, .mirrorFrameReceived:
                 for answer in answerMirror(message) { try await channel.send(answer) }
             default: break

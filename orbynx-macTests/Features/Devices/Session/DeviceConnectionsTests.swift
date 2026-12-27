@@ -278,6 +278,36 @@ final class DeviceConnectionsTests {
         try await eventually("gone") { connections.textsState(of: "phone-1") == nil }
     }
 
+    /// An older phone app would end the session.
+    @Test func onlyAPhoneThatKnowsCallsIsAskedForThem() async throws {
+        let phone = try await connectedPhone()
+        defer { phone.stop() }
+        phone.answerCalls = { message in
+            guard case .listCalls(let request) = message else { return [] }
+            return [.calls(.init(id: request.id, page: .init(items: [], total: 0)))]
+        }
+        phone.answerTexts = { message in
+            guard case .listContacts(let request) = message else { return [] }
+            return [.contacts(.init(id: request.id, page: .init(items: [], total: 0)))]
+        }
+        let line = connections.line(of: "phone-1")
+        #expect(line.access == nil)
+        await #expect(throws: FileListError.offline) { try await connections.calls(on: "phone-1", matching: nil, missed: false, page: .init()) }
+        await #expect(throws: FileListError.offline) { try await connections.contacts(on: "phone-1", matching: nil, page: .init()) }
+
+        try await phone.session?.send(.callState(.init(access: true, calls: [.init(id: "c1", state: .ringing, actions: [.answer])])))
+        try await eventually("it rings") { line.main?.isRinging == true }
+        #expect(try await connections.calls(on: "phone-1", matching: nil, missed: false, page: .init()).items.isEmpty)
+        #expect(try await connections.contacts(on: "phone-1", matching: nil, page: .init()).items.isEmpty, "also without texts")
+
+        bonjour.listed = [:]
+        phone.session?.close()
+        try await eventually("nobody knows whether it goes on") { line.calls.isEmpty && line.access == nil }
+        #expect(connections.line(of: "phone-1") === line)
+        try connections.unlink("phone-1")
+        #expect(connections.line(of: "phone-1") !== line)
+    }
+
     @Test func theInboxOfAPhoneStaysUntilItIsRemoved() async throws {
         let phone = try await FakePhone()
         defer { phone.stop() }

@@ -41,6 +41,8 @@ final class DeviceConnections {
     /// By device id. Not in `LinkedDevice`: every new notification would draw
     /// everything again that shows a device.
     @ObservationIgnored private var inboxes: [String: NotificationInbox] = [:]
+    /// The calls of each device, by its id. Not in `LinkedDevice`, for the same reason.
+    @ObservationIgnored private var lines: [String: PhoneLine] = [:]
     /// From the notifications of every device, also while no page shows them.
     @ObservationIgnored var onNews: (_ deviceId: String, NotificationInbox.News) -> Void = { _, _ in }
 
@@ -126,6 +128,7 @@ final class DeviceConnections {
         mirrorable.remove(id)
         controllable[id] = nil
         inboxes.removeValue(forKey: id)?.forget()
+        lines.removeValue(forKey: id)?.forget()
         // A running attempt notices by itself, also in the middle of connecting.
         sessions[id]?.unlink()
     }
@@ -143,6 +146,14 @@ final class DeviceConnections {
         inbox.onNews = { [weak self] in self?.onNews(id, $0) }
         inboxes[id] = inbox
         return inbox
+    }
+
+    /// The calls of a linked device. Always the same one, until the device is removed.
+    func line(of id: String) -> PhoneLine {
+        if let line = lines[id] { return line }
+        let line = PhoneLine()
+        lines[id] = line
+        return line
     }
 
     /// One page of a folder on a connected device. Never saved, like the reports.
@@ -210,7 +221,16 @@ final class DeviceConnections {
 
     /// One page of the contacts on a connected device. Never saved.
     func contacts(on id: String, matching query: String?, page: PageRequest) async throws(FileListError) -> Page<PhoneContact> {
-        try await textsSession(id).contacts(matching: query, page: page)
+        // Each of the two shows that the phone knows contacts.
+        guard textsStates[id] != nil || lines[id]?.access != nil, let session = sessions[id] else { throw .offline }
+        return try await session.contacts(matching: query, page: page)
+    }
+
+    /// One page of the history of calls on a connected device. Never saved. See `DeviceSession.calls`.
+    func calls(on id: String, matching query: String?, missed: Bool, page: PageRequest) async throws(FileListError) -> Page<CallRecord> {
+        // An older phone would end the session when it is asked for them.
+        guard lines[id]?.access != nil, let session = sessions[id] else { throw .offline }
+        return try await session.calls(matching: query, missed: missed, page: page)
     }
 
     /// Tells a connected device what its user has read on this Mac. See `DeviceSession.markRead`.
@@ -331,10 +351,12 @@ final class DeviceConnections {
             // The session works without this. Saving fails only if the disk does, and pairing reports that.
             try? store.recordConnection(deviceId: id, details: session.phone)
             inbox(of: id).connected(session)
+            line(of: id).connected(session)
             session.subscribe()
         }
         defer {
             inboxes[id]?.disconnected(session)
+            lines[id]?.disconnected(session)
             if sessions[id] === session {
                 sessions[id] = nil
                 textsStates[id] = nil
@@ -352,6 +374,7 @@ final class DeviceConnections {
             case .screenTime(let screenTime): reports[id, default: Reports()].screenTime = screenTime
             case .mirrorReady: mirrorable.insert(id)
             case .control(let access): controllable[id] = access
+            case .calls(let state): line(of: id).update(state)
             case .notificationSync(let sync): inbox(of: id).sync(sync)
             case .notificationPosted(let notification): inbox(of: id).post(notification)
             case .notificationsRemoved(let ids): inbox(of: id).remove(ids)

@@ -20,6 +20,8 @@ final class DeviceSession {
         case mirrorReady
         /// Whether its user allows this Mac to control it while it shows its screen.
         case control(access: Bool)
+        /// The calls that it has now.
+        case calls(CallState)
     }
 
     /// Tells it apart from earlier sessions with the same phone.
@@ -41,6 +43,7 @@ final class DeviceSession {
     private var conversationRequests: Waiting<Conversation> = [:]
     private var textRequests: Waiting<TextMessage> = [:]
     private var contactRequests: Waiting<PhoneContact> = [:]
+    private var callRequests: Waiting<CallRecord> = [:]
     /// For all of them, because they share the message for a failure.
     private var lastListRequest: Int32 = 0
 
@@ -59,6 +62,12 @@ final class DeviceSession {
     private var lastOutgoingText: Int32 = 0
     /// Those that the phone has not answered, also if nobody waits any more.
     private var openOutgoingTexts: Set<Int32> = []
+
+    /// Who waits until the phone did something with a call, by its request number.
+    private var callCommands: [Int32: CheckedContinuation<Result<Void, CallError>, Never>] = [:]
+    private var lastCallCommand: Int32 = 0
+    /// Those that the phone has not answered, also if nobody waits any more.
+    private var openCallCommands: Set<Int32> = []
 
     /// A picture of a notification. Without `data`, the phone has it no more.
     struct Picture {
@@ -134,9 +143,10 @@ final class DeviceSession {
             transfers.end()
             screen.end()
             let listRequests = [Int32](fileRequests.keys) + photoRequests.keys + albumRequests.keys
-                + conversationRequests.keys + textRequests.keys + contactRequests.keys
+                + conversationRequests.keys + textRequests.keys + contactRequests.keys + callRequests.keys
             for id in listRequests { listFailed(id, .disconnected) }
             for id in outgoingTexts.keys { answerText(id, with: .failure(.unconfirmed)) }
+            for id in callCommands.keys { answerCallCommand(id, with: .failure(.disconnected)) }
             for id in thumbnailRequests.keys { answerThumbnail(id, with: nil) }
             for id in commands.keys { answerCommand(id, with: .failure(.disconnected)) }
             for id in pictures.keys { answerPicture(id, with: .failure(.disconnected)) }
@@ -194,6 +204,11 @@ final class DeviceSession {
         case .textResult(let result):
             openOutgoingTexts.remove(result.request)
             answerText(result.request, with: result.hasFailure ? .failure(.init(result.failure)) : .success(result.hasConversation ? result.conversation : nil))
+        case .callState(let state) where state.isValid: onReport(.calls(state))
+        case .calls(let list) where list.isValid: answer(\.callRequests, list.id, with: .success(list.page))
+        case .callResult(let result):
+            openCallCommands.remove(result.request)
+            answerCallCommand(result.request, with: result.hasFailure ? .failure(.init(result.failure)) : .success(()))
         case .notificationSync(let sync) where sync.isValid: onReport(.notificationSync(sync))
         case .notificationPosted(let notification) where notification.isValid: onReport(.notificationPosted(notification))
         case .notificationsRemoved(let removed): onReport(.notificationsRemoved(removed.ids))
@@ -291,6 +306,70 @@ final class DeviceSession {
         outgoingTexts.removeValue(forKey: request)?.resume(returning: result)
     }
 
+    /// Asks the phone for one page of its history of calls, the newest first.
+    /// The same rules as for `files`. Needs a phone that has sent `callState`,
+    /// like the other requests for calls: an older one would end the session.
+    ///
+    /// - Parameters:
+    ///   - query: only those whose name or number contains it.
+    ///   - missed: only missed calls.
+    func calls(
+        matching query: String?, missed: Bool, page: PageRequest, timeout: Duration = .seconds(15)
+    ) async throws(FileListError) -> Page<CallRecord> {
+        try await list(\.callRequests, timeout) { .listCalls(.init(id: $0, page: page, query: query, missed: missed)) }
+    }
+
+    /// Has the phone call someone. Returns once it has accepted that: the call follows as a report.
+    ///
+    /// - Parameter number: from `SendTextRequest.number(from:)`.
+    func placeCall(to number: String) async throws(CallError) {
+        guard PlaceCall(request: 0, to: number).isValid else { throw .failed }
+        try await handleCall { .placeCall(.init(request: $0, to: number)) }
+    }
+
+    /// Answers a call, ends it, and more.
+    ///
+    /// - Parameter id: `PhoneCall.id`.
+    func control(call id: String, _ action: CallAction) async throws(CallError) {
+        try await handleCall { .controlCall(.init(request: $0, call: id, action: action)) }
+    }
+
+    /// Mutes the phone's calls: the others hear nothing.
+    func setCallMuted(_ muted: Bool) async throws(CallError) {
+        try await handleCall { .changeCallAudio(.init(request: $0, muted: muted)) }
+    }
+
+    /// Moves the sound of the phone's calls.
+    ///
+    /// - Parameter device: `CallAudio.Device.id`.
+    func useCallDevice(_ device: String) async throws(CallError) {
+        try await handleCall { .changeCallAudio(.init(request: $0, device: device)) }
+    }
+
+    /// - Parameter message: makes the message for a request number.
+    private func handleCall(timeout: Duration = .seconds(12), _ message: (Int32) -> PeerMessage.Content) async throws(CallError) {
+        guard !isOver else { throw .offline }
+        // The phone would end the session.
+        guard openCallCommands.count < CallResult.maxOpen else { throw .failed }
+        lastCallCommand += 1
+        let id = lastCallCommand
+        let message = message(id)
+        openCallCommands.insert(id)
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            answerCallCommand(id, with: .failure(.timedOut))
+        }
+        defer { deadline.cancel() }
+        try await withCheckedContinuation { continuation in
+            callCommands[id] = continuation
+            queue.yield(message)
+        }.get()
+    }
+
+    private func answerCallCommand(_ id: Int32, with result: Result<Void, CallError>) {
+        callCommands.removeValue(forKey: id)?.resume(returning: result)
+    }
+
     /// - Parameter request: makes the message for a request number.
     private func list<Item>(
         _ waiting: ReferenceWritableKeyPath<DeviceSession, Waiting<Item>>, _ timeout: Duration, _ request: (Int32) -> PeerMessage.Content
@@ -324,6 +403,7 @@ final class DeviceSession {
         answer(\.conversationRequests, id, with: .failure(error))
         answer(\.textRequests, id, with: .failure(error))
         answer(\.contactRequests, id, with: .failure(error))
+        answer(\.callRequests, id, with: .failure(error))
     }
 
     /// Asks the phone for a small picture of a photo. Needs `run`, and a phone
