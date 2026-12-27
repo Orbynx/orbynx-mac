@@ -16,7 +16,7 @@ enum PeerMessageVectors {
         ping 8a0100
         pong 920100
         not_linked 9a0100
-        subscribe a201060a0401020304
+        subscribe a201070a050102030405
         battery_charging aa0106085210011802
         battery_not_charging aa0106085010041803
         battery_full aa0106086410031801
@@ -84,5 +84,20 @@ enum PeerMessageVectors {
         text_result_unconfirmed b2030408051804
         texts_changed ba03020801
         mark_read c203070a013312023432
+        mirror_ready ca0300
+        start_mirror d203020806
+        stop_mirror da03020806
+        mirror_video e20323080610e00618800f220c0000000167420000000168ce28503209089003101818402040
+        mirror_video_plain e20316080610800f18b808220c0000000167420000000168ce
+        mirror_frame_part ea030f080610011801220568656c6c6f2801
+        mirror_frame ea030b08061002220568656c6c6f
+        mirror_frame_received f2030408061002
+        mirror_frame_received_needs_key f20306080610021801
+        mirror_ended_declined fa030408061001
+        mirror_ended_no_answer fa030408061002
+        mirror_ended_cannot_ask fa030408061003
+        mirror_ended_busy fa030408061004
+        mirror_ended_stopped fa030408061005
+        mirror_ended_failed fa030408061006
         """
 }

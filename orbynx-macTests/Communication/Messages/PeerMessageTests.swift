@@ -60,7 +60,7 @@ struct PeerMessageTests {
         "battery_empty": .battery(.init(level: 0, state: .unspecified)),
         "screen_time_no_access": .screenTime(.init(access: false, days: [])),
         "screen_time": .screenTime(.init(access: true, days: [day])),
-    ].merging(fileMessages) { $1 }.merging(notificationMessages) { $1 }.merging(photoMessages) { $1 }.merging(textMessages) { $1 }
+    ].merging(fileMessages) { $1 }.merging(notificationMessages) { $1 }.merging(photoMessages) { $1 }.merging(textMessages) { $1 }.merging(mirrorMessages) { $1 }
 
     private static let fileMessages: [String: PeerMessage.Content] = [
         "list_files_top": .listFiles(.init(id: 1, path: "", page: .init(limit: 100))),
@@ -152,6 +152,51 @@ struct PeerMessageTests {
         "mark_read": .markRead(.init(conversation: "3", text: "42")),
     ]
 
+    nonisolated static let screen: MirrorVideo = {
+        var video = plainScreen
+        (video.width, video.height, video.cornerRadius) = (864, 1920, 80)
+        var camera = MirrorVideo.Cutout()
+        (camera.left, camera.top, camera.width, camera.height) = (400, 24, 64, 64)
+        video.cutouts = [camera]
+        return video
+    }()
+    nonisolated static let plainScreen: MirrorVideo = {
+        var video = MirrorVideo()
+        (video.id, video.width, video.height) = (6, 1920, 1080)
+        video.parameters = Data([0, 0, 0, 1, 0x67, 0x42, 0, 0, 0, 1, 0x68, 0xCE])
+        return video
+    }()
+
+    nonisolated static func frame(_ number: Int32, _ content: Data = Data("hello".utf8), key: Bool = false, more: Bool = false, id: Int32 = 6) -> PeerMessage.Content {
+        var frame = MirrorFrame()
+        (frame.id, frame.number, frame.key, frame.content, frame.more) = (id, number, key, content, more)
+        return .mirrorFrame(frame)
+    }
+
+    nonisolated static func ended(_ reason: MirrorEnded.Reason, id: Int32 = 6) -> PeerMessage.Content {
+        var ended = MirrorEnded()
+        (ended.id, ended.reason) = (id, reason)
+        return .mirrorEnded(ended)
+    }
+
+    private static let mirrorMessages: [String: PeerMessage.Content] = [
+        "mirror_ready": .mirrorReady(.init()),
+        "start_mirror": .startMirror(.init(id: 6)),
+        "stop_mirror": .stopMirror(.init(id: 6)),
+        "mirror_video": .mirrorVideo(screen),
+        "mirror_video_plain": .mirrorVideo(plainScreen),
+        "mirror_frame_part": frame(1, key: true, more: true),
+        "mirror_frame": frame(2),
+        "mirror_frame_received": .mirrorFrameReceived(.init(id: 6, number: 2, needsKey: false)),
+        "mirror_frame_received_needs_key": .mirrorFrameReceived(.init(id: 6, number: 2, needsKey: true)),
+        "mirror_ended_declined": ended(.declined),
+        "mirror_ended_no_answer": ended(.noAnswer),
+        "mirror_ended_cannot_ask": ended(.cannotAsk),
+        "mirror_ended_busy": ended(.busy),
+        "mirror_ended_stopped": ended(.stopped),
+        "mirror_ended_failed": ended(.failed),
+    ]
+
     /// The name of each vector, and its bytes.
     private static let vectors: [(name: String, bytes: Data)] = PeerMessageVectors.hex.split(separator: "\n").map { line in
         let parts = line.split(separator: " ")
@@ -166,7 +211,7 @@ struct PeerMessageTests {
     @Test func everyVectorHasAMessage() {
         #expect(Self.vectors.map(\.name).sorted() == Self.messages.keys.sorted())
         // One for each field of the message, so none is forgotten.
-        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 47)
+        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 54)
     }
 
     @Test(arguments: vectors)
@@ -192,6 +237,7 @@ struct PeerMessageTests {
             case .conversations(let list): #expect(list.isValid)
             case .texts(let list): #expect(list.isValid)
             case .contacts(let list): #expect(list.isValid)
+            case .mirrorVideo(let video): #expect(video.isValid)
             default: break
             }
         }
@@ -200,7 +246,7 @@ struct PeerMessageTests {
     /// The largest part of a file still fits in one frame.
     @Test func theLargestPartFitsInAFrame() throws {
         let part = Data(count: 65_500)
-        for message in [PeerMessage.Content.fileData(.init(id: .max, content: part)), .thumbnail(.init(id: .max, jpeg: part))] {
+        for message in [PeerMessage.Content.fileData(.init(id: .max, content: part)), .thumbnail(.init(id: .max, jpeg: part)), Self.frame(.max, Data(count: MirrorFrame.maxPart), key: true, more: true, id: .max)] {
             // Noise adds 16 bytes.
             #expect(try message.encoded().count + 16 <= 65_535)
         }
@@ -225,6 +271,7 @@ struct PeerMessageTests {
         #expect(file.reason == .UNRECOGNIZED(99) && FileTransferError(file.reason) == .unreadable)
         #expect(notification.hasFailure && NotificationActionError(notification.failure) == .failed)
         #expect(text.hasFailure && TextSendError(text.failure) == .refused)
+        #expect(MirrorEnd(.UNRECOGNIZED(99)) == .failed && MirrorEnd(.unspecified) == .failed)
     }
 
     /// A failure without a reason is still a failure.
@@ -235,7 +282,7 @@ struct PeerMessageTests {
 
     @Test(arguments: [
         "", // empty
-        "7a00", "ca0300", // fields 15 and 57, which don't exist
+        "7a00", "820400", // fields 15 and 64, which don't exist
         "0a", "0a05", "0a0208", // cut off
         "0801", // `pair_request` as a number
         "820103" + "0a01ff", // a name that is not UTF-8

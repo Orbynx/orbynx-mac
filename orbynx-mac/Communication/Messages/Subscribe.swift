@@ -2,7 +2,7 @@ import OrbynxProtocol
 
 nonisolated extension Subscribe {
     /// Everything that this version understands.
-    static let allTopics: [Topic] = [.battery, .screenTime, .notifications, .texts]
+    static let allTopics: [Topic] = [.battery, .screenTime, .notifications, .texts, .mirroring]
 
     init(topics: [Topic]) {
         self.init()
