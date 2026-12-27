@@ -26,7 +26,7 @@ struct PhoneWindowTests {
     @Test func theSizeHasLimits() {
         #expect(Layout.length(10, in: Self.screen) == 300)
         #expect(Layout.length(500, in: Self.screen) == 500)
-        #expect(Layout.length(5000, in: Self.screen) == 800, "not taller than the screen")
+        #expect(Layout.length(5000, in: Self.screen) == 778, "not taller than the screen, with its handle")
         #expect(Layout.length(500, in: CGRect(x: 0, y: 0, width: 200, height: 100)) == 300, "a tiny screen")
     }
 
@@ -35,8 +35,23 @@ struct PhoneWindowTests {
         func center(_ x: CGFloat, _ y: CGFloat) -> CGPoint { Layout.center(CGPoint(x: x, y: y), body: body, in: Self.screen) }
         #expect(center(700, 400) == CGPoint(x: 700, y: 400))
         #expect(center(-900, -900) == CGPoint(x: 100, y: 260))
-        #expect(center(9000, 9000) == CGPoint(x: 1340, y: 660))
-        #expect(Layout.center(.zero, body: CGSize(width: 9000, height: 9000), in: Self.screen) == CGPoint(x: 720, y: 460), "too large")
+        #expect(center(9000, 9000) == CGPoint(x: 1340, y: 638))
+        #expect(Layout.center(.zero, body: CGSize(width: 9000, height: 9000), in: Self.screen) == CGPoint(x: 720, y: 449), "too large")
+    }
+
+    @Test func theHandleIsAtTheTopAndCanAlwaysBeReached() {
+        for shape in [ScreenShape.typical, Self.turned] {
+            let metrics = Layout.metrics(shape, length: 560), zone = Layout.handleZone(shape, metrics)
+            let screenTop = -metrics.screen.height / 2
+            #expect(zone.maxY <= screenTop + 0.001 && zone.minY == -metrics.bodySize.height / 2 - Layout.handle, "never on the screen")
+            for button in SideButtons.Button.allCases {
+                #expect(!zone.intersects(PhoneButtonPlace(button, shape: shape, metrics: metrics).zone.insetBy(dx: 0.01, dy: 0.01)))
+            }
+        }
+        let body = CGSize(width: 200, height: 400)
+        #expect(Layout.reachable(y: 400, body: body, in: Self.screen) == 400)
+        #expect(Layout.reachable(y: 900, body: body, in: Self.screen) == 638, "under the menu bar")
+        #expect(Layout.reachable(y: -900, body: body, in: Self.screen) == -140, "behind the Dock")
     }
 
     @Test func theCornerFollowsThePointer() {
@@ -62,7 +77,7 @@ struct PhoneWindowTests {
 
     @Test func mirroringGoesOnOutsideAndBack() throws {
         var back: [String] = []
-        let (mirrors, windows) = try windows { back.append($0) }
+        let (mirrors, windows) = try windows(put: { back.append($0) })
         mirrors.mirror(of: "a").start()
         mirrors.mirror(of: "b").start()
         windows.popOut("a")
@@ -92,14 +107,16 @@ struct PhoneWindowTests {
     }
 
     /// With real events, also while another app is in front.
-    @Test func thePhoneCanBeDragged() async throws {
+    @Test func theTopOfThePhoneMovesIt() async throws {
         let (mirrors, windows) = try windows()
         windows.popOut("a")
         let window = try #require(windows.window(of: "a")), panel = window.panel
         var pointer = CGPoint(x: 600, y: 400)
         window.pointer = { pointer }
         try await Task.sleep(for: .milliseconds(300))
-        let start = panel.frame, middle = CGPoint(x: start.width / 2, y: start.height / 2)
+        let start = panel.frame
+        // On the upper edge of the phone.
+        let middle = CGPoint(x: start.width / 2, y: start.height / 2 + window.metrics.bodySize.height / 2 - 4)
         func send(_ type: NSEvent.EventType, _ offset: CGFloat) throws {
             panel.sendEvent(try #require(NSEvent.mouseEvent(
                 with: type, location: CGPoint(x: middle.x + offset, y: middle.y), modifierFlags: [],
@@ -112,13 +129,16 @@ struct PhoneWindowTests {
         pointer = CGPoint(x: 480, y: 450)
         try send(.leftMouseDragged, 10)
         try send(.leftMouseUp, 10)
-        #expect(panel.frame == start.offsetBy(dx: -120, dy: 50))
+        let visible = try #require(NSScreen.screens.first { $0.frame.contains(pointer) }?.visibleFrame)
+        let y = Layout.reachable(y: start.midY + 50, body: window.metrics.bodySize, in: visible)
+        #expect(panel.frame.minX == start.minX - 120 && abs(panel.frame.midY - y) < 1)
         #expect(mirrors.mirror(of: "a").state == .idle, "nothing was clicked")
 
         // The next drag starts from the new place.
+        let next = panel.frame
         pointer = CGPoint(x: 10, y: 10)
         window.drag()
-        #expect(panel.frame == start.offsetBy(dx: -120, dy: 50))
+        #expect(panel.frame == next)
         window.dragEnded()
         windows.close("a")
     }

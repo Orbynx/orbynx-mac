@@ -74,6 +74,12 @@ final class PhoneWindow {
 
     func dragEnded() {
         grab = nil
+        // The menu bar would cover the handle, and the phone could not be moved any more.
+        let pointer = pointer()
+        if let visible = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) })?.visibleFrame {
+            let y = PhoneWindowLayout.reachable(y: center.y, body: metrics.bodySize, in: visible)
+            panel.setFrameOrigin(CGPoint(x: panel.frame.minX, y: panel.frame.minY + y - center.y))
+        }
         chooseSide()
     }
 

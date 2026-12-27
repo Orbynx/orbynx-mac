@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The content of a phone's own window. The whole phone moves the window. The
-/// controls appear next to it while the pointer is there.
+/// The content of a phone's own window. Only the handle at the top of the phone
+/// moves the window: dragging on the screen is for the phone. The handle and the
+/// controls appear while the pointer is there.
 struct FloatingPhone: View {
     let window: PhoneWindow
     let device: () -> LinkedDevice?
@@ -25,10 +26,7 @@ struct FloatingPhone: View {
             PhoneFrame(shape: mirror.shape, metrics: metrics, isFloating: true) {
                 PhoneScreen(device: device, mirror: mirror, canMirror: canMirror(), metrics: metrics)
             }
-            .contentShape(Rectangle())
-            // The window moves along, so the gesture's own coordinates can't be used.
-            .gesture(DragGesture(minimumDistance: 2).onChanged { _ in window.drag() }.onEnded { _ in window.dragEnded() })
-            .allowsWindowActivationEvents(true)
+            .overlay { handle(metrics) }
             .overlay(alignment: .bottomTrailing) { if hasControls { grip } }
             .onHover(perform: hover)
             .overlay(alignment: window.hasControlsOnLeft ? .leading : .trailing) {
@@ -40,12 +38,36 @@ struct FloatingPhone: View {
                 }
             }
             .animation(reduceMotion || resizeCorner != nil ? nil : .spring(response: 0.5, dampingFraction: 0.82), value: mirror.shape)
+            .allowsWindowActivationEvents(true)
             .animation(.easeOut(duration: 0.18), value: hasControls)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onChange(of: mirror.shape) { window.keepVisible() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in window.keepVisible() }
             .environment(\.colorScheme, Theme.isDark ? .dark : .light)
         }
+    }
+
+    /// The window moves along, so the gesture's own coordinates can't be used.
+    private func handle(_ metrics: PhoneMetrics) -> some View {
+        let zone = PhoneWindowLayout.handleZone(mirror.shape, metrics)
+        return Color.clear
+            .overlay(alignment: .top) {
+                // Dark with a light line, like the grip: it is seen on every background.
+                Capsule().fill(.white.opacity(0.9))
+                    .frame(width: 34, height: 4)
+                    .frame(width: 84, height: 15)
+                    .background(Capsule().fill(.black.opacity(0.72)))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
+                    .opacity(hasControls ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+            .frame(width: zone.width, height: zone.height)
+            .onHover(perform: hover)
+            .pointerStyle(.grabIdle)
+            .gesture(DragGesture(minimumDistance: 2).onChanged { _ in window.drag() }.onEnded { _ in window.dragEnded() })
+            .help("Drag to move the phone")
+            .accessibilityHidden(true)
+            .offset(x: zone.midX, y: zone.midY)
     }
 
     private var controls: some View {
