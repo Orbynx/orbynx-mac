@@ -315,3 +315,17 @@ nonisolated extension CallResult {
         if let failure { self.failure = failure }
     }
 }
+
+nonisolated extension ClipboardState {
+    init(access: Bool) {
+        self.init()
+        self.access = access
+    }
+}
+
+nonisolated extension ClipboardText {
+    init(id: Int64, text: String, seconds: Int64 = 0, tooLong: Bool = false) {
+        self.init()
+        (self.id, self.text, self.seconds, self.tooLong) = (id, text, seconds, tooLong)
+    }
+}

@@ -176,6 +176,10 @@ struct PeerMessageTests {
         "call_result_no_access": .callResult(.init(request: 7, failure: .noAccess)),
         "call_result_gone": .callResult(.init(request: 7, failure: .gone)),
         "call_result_failed": .callResult(.init(request: 7, failure: .failed)),
+        "clipboard_state": .clipboardState(.init(access: true)),
+        "clipboard_state_no_access": .clipboardState(.init(access: false)),
+        "clipboard_text": .clipboardText(.init(id: 1_798_100_000_123, text: "Hé 👩‍💻\n\thttps://example.com/?q=1&b=ü", seconds: 2)),
+        "clipboard_text_too_long": .clipboardText(.init(id: 1_798_100_000_456, text: "", tooLong: true)),
     ]
 
     nonisolated static let screen: MirrorVideo = {
@@ -259,7 +263,7 @@ struct PeerMessageTests {
     @Test func everyVectorHasAMessage() {
         #expect(Self.vectors.map(\.name).sorted() == Self.messages.keys.sorted())
         // One for each field of the message, so none is forgotten.
-        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 65)
+        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 67)
     }
 
     @Test(arguments: vectors)
@@ -288,6 +292,7 @@ struct PeerMessageTests {
             case .mirrorVideo(let video): #expect(video.isValid)
             case .callState(let state): #expect(state.isValid)
             case .calls(let list): #expect(list.isValid)
+            case .clipboardText(let text): #expect(text.isValid)
             default: break
             }
         }
