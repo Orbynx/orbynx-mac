@@ -28,6 +28,18 @@ enum MainWindow {
         openWindow(id: id)
         NSApp.activate()
     }
+
+    /// A phone's own window doesn't count.
+    static var isVisible: Bool { current?.isVisible == true }
+
+    /// Turns a frame in the window's content, where y grows downwards, into one on the screen.
+    static func onScreen(_ frame: CGRect) -> CGRect? {
+        guard let content = current?.contentView, let window = content.window, !frame.isEmpty else { return nil }
+        let y = content.isFlipped ? frame.minY : content.bounds.height - frame.maxY
+        return window.convertToScreen(content.convert(CGRect(x: frame.minX, y: y, width: frame.width, height: frame.height), to: nil))
+    }
+
+    private static var current: NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(id) == true } }
 }
 
 /// Starts the services with the app, and keeps the app going without a window.
@@ -47,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A click on the icon in the Dock.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        guard !hasVisibleWindows else { return true }
+        guard !(hasVisibleWindows && MainWindow.isVisible) else { return true }
         services.showWindow()
         return false
     }

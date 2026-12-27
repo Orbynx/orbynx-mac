@@ -20,6 +20,19 @@ final class AppServices {
     /// Keeps its list while a phone is away.
     let downloads = DownloadManager()
     let navigation = Navigation()
+    /// The screens of the connected devices.
+    @ObservationIgnored private(set) lazy var mirrors = ScreenMirrors { [weak self] id, receiver in
+        await self?.connections?.mirror(id, to: receiver) ?? .offline
+    }
+    /// The phones that the user took out of the window.
+    @ObservationIgnored private(set) lazy var phoneWindows = PhoneWindows(
+        mirrors: mirrors, device: { [weak self] id in self?.devices.first { $0.id == id } },
+        canMirror: { [weak self] in self?.connections?.canMirror($0) ?? false },
+        onPutBack: { [weak self] id in
+            self?.navigation.openMirroring(of: id)
+            self?.showWindow()
+        }
+    )
     /// The launch animation is shown once, not each time the window opens.
     var showsSplash = true
 
@@ -102,12 +115,14 @@ final class AppServices {
     }
 
     /// The window was closed. Nobody can compare the codes any more, and no
-    /// phone may connect without the user seeing it.
+    /// phone may connect without the user seeing it. Nobody sees a phone's
+    /// screen either, unless it has its own window.
     func windowClosed() {
         navigation.isInFront = false
         navigation.isLinking = false
         pairing?.cancelPairing()
         pairingListener?.stop()
+        mirrors.stopAll(except: phoneWindows.openIds)
     }
 
     /// The app quits.

@@ -17,6 +17,10 @@ struct HomeView<LinkScreen: View>: View {
     /// The texts and contacts on the devices.
     let messages: MessageSource
     let downloads: DownloadManager
+    /// The screens of the devices.
+    let mirrors: ScreenMirrors
+    let phoneWindows: PhoneWindows
+    let canMirror: (_ deviceId: String) -> Bool
     /// The notifications of a device.
     let inbox: (_ deviceId: String) -> NotificationInbox?
     /// Stops trusting a device.
@@ -50,7 +54,8 @@ struct HomeView<LinkScreen: View>: View {
                     .offset(x: Sidebar.closedWidth + (isSidebarOpen ? Self.sidebarGrowth / 2 : 0))
 
                 Sidebar(
-                    devices: devices, device: device, page: isLinking ? nil : page, inbox: device.flatMap { inbox($0.id) }, isOpen: $isSidebarOpen,
+                    devices: devices, device: device, page: isLinking ? nil : page, inbox: device.flatMap { inbox($0.id) },
+                    mirror: device.map { mirrors.mirror(of: $0.id) }, isOpen: $isSidebarOpen,
                     onOpenDevices: { go { navigation.deviceId = nil } },
                     onSelectDevice: { id in go { navigation.deviceId = id } },
                     onSelectPage: { newPage in go { navigation.page = newPage } },
@@ -66,6 +71,8 @@ struct HomeView<LinkScreen: View>: View {
             albumBrowsers.keep(only: new)
             messageBrowsers.keep(only: new)
             downloads.keep(only: new)
+            phoneWindows.keep(only: new)
+            mirrors.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
             navigation.deviceId = added
             navigation.page = .dashboard
@@ -95,6 +102,13 @@ struct HomeView<LinkScreen: View>: View {
                         MessagesView(
                             device: device, browser: messageBrowsers.model(for: device.id) { MessageBrowser(deviceId: device.id, source: messages) },
                             source: messages, isInFront: navigation.isInFront
+                        )
+                    } else if page == .mirroring {
+                        MirroringView(
+                            device: device, mirror: mirrors.mirror(of: device.id), canMirror: canMirror(device.id),
+                            isOut: phoneWindows.openIds.contains(device.id),
+                            onPopOut: { phoneWindows.popOut(device.id, over: MainWindow.onScreen($0)) },
+                            onPutBack: { phoneWindows.putBack(device.id) }
                         )
                     } else if page == .notifications, let inbox = inbox(device.id) {
                         NotificationsView(device: device, inbox: inbox)

@@ -18,4 +18,8 @@ final class Navigation {
     func openNotifications(of deviceId: String) {
         (self.deviceId, page, isLinking) = (deviceId, .notifications, false)
     }
+
+    func openMirroring(of deviceId: String) {
+        (self.deviceId, page, isLinking) = (deviceId, .mirroring, false)
+    }
 }

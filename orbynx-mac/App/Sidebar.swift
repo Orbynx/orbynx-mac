@@ -15,6 +15,8 @@ struct Sidebar: View {
     let page: DevicePage?
     /// The notifications of `device`.
     var inbox: NotificationInbox?
+    /// The screen of `device`.
+    var mirror: ScreenMirror?
     @Binding var isOpen: Bool
     var onOpenDevices: () -> Void
     var onSelectDevice: (_ id: String) -> Void
@@ -51,7 +53,8 @@ struct Sidebar: View {
                         ForEach(Array(DevicePage.allCases.enumerated()), id: \.element) { index, item in
                             SidebarRow(
                                 title: item.title, symbol: item.symbol, isOpen: isOpen, isSelected: page == item,
-                                isPlanned: !item.isAvailable, inbox: item == .notifications ? inbox : nil
+                                isPlanned: !item.isAvailable, inbox: item == .notifications ? inbox : nil,
+                                mirror: item == .mirroring ? mirror : nil
                             ) { onSelectPage(item) }
                                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                         }
@@ -323,6 +326,8 @@ private struct SidebarRow: View {
     var isPlanned = false
     /// Shows how many there are.
     var inbox: NotificationInbox?
+    /// Shows whether it is on.
+    var mirror: ScreenMirror?
     let action: () -> Void
     @State private var hovering = false
 
@@ -337,6 +342,7 @@ private struct SidebarRow: View {
                     .overlay(alignment: .topTrailing) {
                         // The closed sidebar has no room for the number.
                         if let inbox { UnreadDot(inbox: inbox).opacity(isOpen || isSelected ? 0 : 1).offset(x: 1, y: -2) }
+                        if let mirror { LiveDot(mirror: mirror).opacity(isOpen || isSelected ? 0 : 1).offset(x: 1, y: -2) }
                     }
                     .padding(.leading, 16)
                 Group {
@@ -349,6 +355,7 @@ private struct SidebarRow: View {
                             .foregroundStyle(isSelected ? Theme.onAccent.opacity(0.85) : Theme.secondaryInk)
                             .padding(.trailing, 14)
                     }
+                    if let mirror { LiveDot(mirror: mirror, color: isSelected ? Theme.onAccent : nil).padding(.trailing, 18) }
                     if let inbox {
                         NotificationCount(inbox: inbox, isSelected: isSelected)
                             .padding(.trailing, 14)
@@ -389,6 +396,16 @@ private struct BellSwing: ViewModifier {
 
     func body(content: Content) -> some View {
         content.symbolEffect(.wiggle, options: .nonRepeating, value: reduceMotion ? 0 : inbox?.alertCount ?? 0)
+    }
+}
+
+/// The phone's screen is on this Mac now, also while another page is open.
+private struct LiveDot: View {
+    let mirror: ScreenMirror
+    var color: Color?
+
+    var body: some View {
+        if mirror.isLive { StatusDot(status: .connected, color: color ?? Theme.danger).transition(.opacity) }
     }
 }
 
