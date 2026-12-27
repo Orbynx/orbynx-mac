@@ -37,7 +37,7 @@ struct NewMessageView: View {
         .background(Backdrop())
         .preferredColorScheme(Theme.isDark ? .dark : .light)
         .interactiveDismissDisabled(message.isSending)
-        .onAppear { focus = .recipients }
+        .onAppear { focus = message.recipients.isEmpty ? .recipients : .text }
     }
 
     // MARK: - Recipients

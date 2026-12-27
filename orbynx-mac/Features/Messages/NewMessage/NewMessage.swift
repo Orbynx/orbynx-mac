@@ -35,9 +35,11 @@ final class NewMessage: Identifiable {
     @ObservationIgnored private let source: MessageSource
     @ObservationIgnored private let searchDelay: Duration
 
-    init(deviceId: String, source: MessageSource, searchDelay: Duration = .milliseconds(150)) {
+    /// - Parameter recipient: who gets it, if the user chose that already.
+    init(deviceId: String, source: MessageSource, to recipient: Recipient? = nil, searchDelay: Duration = .milliseconds(150)) {
         (self.deviceId, self.source, self.searchDelay) = (deviceId, source, searchDelay)
         contacts = Self.contacts(of: deviceId, matching: nil, source)
+        if let recipient { recipients = [recipient] }
         contacts.reload()
     }
 
