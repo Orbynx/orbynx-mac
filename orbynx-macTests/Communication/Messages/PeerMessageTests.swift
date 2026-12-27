@@ -51,7 +51,7 @@ struct PeerMessageTests {
         "ping": .ping(.init()),
         "pong": .pong(.init()),
         "not_linked": .notLinked(.init()),
-        "subscribe": .subscribe(.init(topics: Subscribe.allTopics)),
+        "subscribe": .subscribe(.init(topics: [.battery, .screenTime, .notifications, .texts, .mirroring])),
         "battery_charging": .battery(.init(level: 82, state: .charging, source: .usb)),
         "battery_not_charging": .battery(.init(level: 80, state: .notCharging, source: .wireless)),
         "battery_full": .battery(.init(level: 100, state: .full, source: .ac)),
@@ -60,7 +60,7 @@ struct PeerMessageTests {
         "battery_empty": .battery(.init(level: 0, state: .unspecified)),
         "screen_time_no_access": .screenTime(.init(access: false, days: [])),
         "screen_time": .screenTime(.init(access: true, days: [day])),
-    ].merging(fileMessages) { $1 }.merging(notificationMessages) { $1 }.merging(photoMessages) { $1 }.merging(textMessages) { $1 }.merging(mirrorMessages) { $1 }
+    ].merging(fileMessages) { $1 }.merging(notificationMessages) { $1 }.merging(photoMessages) { $1 }.merging(textMessages) { $1 }.merging(mirrorMessages) { $1 }.merging(controlMessages) { $1 }
 
     private static let fileMessages: [String: PeerMessage.Content] = [
         "list_files_top": .listFiles(.init(id: 1, path: "", page: .init(limit: 100))),
@@ -197,6 +197,28 @@ struct PeerMessageTests {
         "mirror_ended_failed": ended(.failed),
     ]
 
+    private static func touch(_ phase: TouchScreen.Phase, _ x: Double, _ y: Double, _ time: TimeInterval) -> PeerMessage.Content {
+        ControlInput.touch(phase, at: CGPoint(x: x, y: y), in: CGSize(width: 864, height: 1920), time: time).messages(for: 6)[0]
+    }
+
+    private static let controlMessages: [String: PeerMessage.Content] = [
+        "control_state": control(true),
+        "control_state_no_access": control(false),
+        "touch_screen_down": touch(.down, 400.9, 1000, 81234.567),
+        "touch_screen_move": touch(.move, 900, -3, 81234.583),
+        "touch_screen_up": touch(.up, -1, 0, 81234.6),
+        "press_key_back": ControlInput.key(.back).messages(for: 6)[0],
+        "press_key_power_menu": ControlInput.key(.powerMenu).messages(for: 6)[0],
+        "press_key_down": ControlInput.key(.down).messages(for: 6)[0],
+        "type_text": ControlInput.text("Hé 👩‍💻\r\n").messages(for: 6)[0],
+    ]
+
+    nonisolated static func control(_ access: Bool) -> PeerMessage.Content {
+        var state = ControlState()
+        state.access = access
+        return .controlState(state)
+    }
+
     /// The name of each vector, and its bytes.
     private static let vectors: [(name: String, bytes: Data)] = PeerMessageVectors.hex.split(separator: "\n").map { line in
         let parts = line.split(separator: " ")
@@ -211,7 +233,7 @@ struct PeerMessageTests {
     @Test func everyVectorHasAMessage() {
         #expect(Self.vectors.map(\.name).sorted() == Self.messages.keys.sorted())
         // One for each field of the message, so none is forgotten.
-        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 54)
+        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 58)
     }
 
     @Test(arguments: vectors)
@@ -282,7 +304,7 @@ struct PeerMessageTests {
 
     @Test(arguments: [
         "", // empty
-        "7a00", "820400", // fields 15 and 64, which don't exist
+        "7a00", "a20600", // fields 15 and 100, which don't exist
         "0a", "0a05", "0a0208", // cut off
         "0801", // `pair_request` as a number
         "820103" + "0a01ff", // a name that is not UTF-8
