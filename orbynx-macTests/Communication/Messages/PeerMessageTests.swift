@@ -36,6 +36,16 @@ struct PeerMessageTests {
         time: 1_798_100_001, alerts: false, clearable: false
     )
 
+    nonisolated static let callState = CallState(
+        access: true,
+        calls: [
+            .init(id: "c1", number: "+15550100", name: "Maya", state: .active, seconds: 0, actions: [.end, .hold]),
+            .init(id: "c2", state: .ringing, actions: [.answer, .decline]),
+        ],
+        history: 3, allowsAudio: true,
+        audio: .init(muted: true, devices: [.init(id: "e1", name: "Phone", kind: .earpiece), .init(id: "b1", name: "Buds", kind: .bluetooth)], device: "b1")
+    )
+
     /// By the names in `PeerMessageVectors`.
     static let messages: [String: PeerMessage.Content] = [
         "pair_request": .pairRequest(.init(sessionId: sessionId, device: phone)),
@@ -150,6 +160,22 @@ struct PeerMessageTests {
         "text_result_unconfirmed": .textResult(.init(request: 5, failure: .unconfirmed)),
         "texts_changed": .textsChanged(.init(access: true)),
         "mark_read": .markRead(.init(conversation: "3", text: "42")),
+        "call_state_no_access": .callState(.init(access: false)),
+        "call_state": .callState(callState),
+        "list_calls": .listCalls(.init(id: 18, page: .init(limit: 100, cursor: nil))),
+        "list_calls_missed": .listCalls(.init(id: 19, page: .init(limit: 100, cursor: "1798100000000:3"), query: "maya", missed: true)),
+        "calls": .calls(.init(id: 18, page: .init(items: [
+            .init(id: "42", number: "+15550100", name: "Maya", kind: .incoming, time: 1_798_100_000, seconds: 75),
+            .init(id: "41", kind: .missed, time: 1_798_000_000),
+        ], next: "1798000000000:41", total: 12))),
+        "place_call": .placeCall(.init(request: 6, to: "+15550100")),
+        "control_call": .controlCall(.init(request: 7, call: "c2", action: .decline)),
+        "change_call_audio_mute": .changeCallAudio(.init(request: 8, muted: false)),
+        "change_call_audio_device": .changeCallAudio(.init(request: 9, device: "b1")),
+        "call_result": .callResult(.init(request: 7)),
+        "call_result_no_access": .callResult(.init(request: 7, failure: .noAccess)),
+        "call_result_gone": .callResult(.init(request: 7, failure: .gone)),
+        "call_result_failed": .callResult(.init(request: 7, failure: .failed)),
     ]
 
     nonisolated static let screen: MirrorVideo = {
@@ -233,7 +259,7 @@ struct PeerMessageTests {
     @Test func everyVectorHasAMessage() {
         #expect(Self.vectors.map(\.name).sorted() == Self.messages.keys.sorted())
         // One for each field of the message, so none is forgotten.
-        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 58)
+        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 65)
     }
 
     @Test(arguments: vectors)
@@ -260,6 +286,8 @@ struct PeerMessageTests {
             case .texts(let list): #expect(list.isValid)
             case .contacts(let list): #expect(list.isValid)
             case .mirrorVideo(let video): #expect(video.isValid)
+            case .callState(let state): #expect(state.isValid)
+            case .calls(let list): #expect(list.isValid)
             default: break
             }
         }
@@ -300,6 +328,7 @@ struct PeerMessageTests {
     @Test func readsFailuresWithoutAReason() {
         #expect(FileListError(.unspecified) == .unreadable && FileTransferError(.unspecified) == .unreadable)
         #expect(NotificationActionError(.unspecified) == .failed && TextSendError(.unspecified) == .refused)
+        #expect(CallError(.unspecified) == .failed && CallError(.UNRECOGNIZED(99)) == .failed)
     }
 
     @Test(arguments: [
@@ -331,6 +360,7 @@ struct PeerMessageTests {
         #expect(!FileEntry(name: "a", kind: .unspecified, modified: 1).isValid && !FileEntry(name: "a", kind: .UNRECOGNIZED(9), modified: 1).isValid)
         #expect(!Photo().isValid && !PhotoAlbum().isValid && !Conversation().isValid && !TextMessage().isValid && !PhoneContact().isValid)
         #expect(!PhoneNotification().isValid && !NotificationImage().isValid && !ScreenTime(access: true, days: [.init()]).isValid)
+        #expect(!PhoneCall().isValid && !CallRecord().isValid && !CallAudio(muted: false, devices: [.init()]).isValid && !PlaceCall().isValid)
         #expect(!PairRequest().hasDevice && PairRequest().session == nil && !SendTextRequest().isValid)
 
         var notification = Self.chat

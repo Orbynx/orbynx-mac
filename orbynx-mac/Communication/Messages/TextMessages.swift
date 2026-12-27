@@ -134,7 +134,7 @@ nonisolated extension SendTextRequest {
     }
 }
 
-private extension String {
+extension String {
     /// Whether it can be a name or a number.
     nonisolated var isName: Bool { (1...Conversation.maxName).contains(unicodeScalars.count) }
 }

@@ -257,3 +257,61 @@ nonisolated extension SendTextResult {
         if let failure { self.failure = failure }
     }
 }
+
+nonisolated extension CallState {
+    init(access: Bool, calls: [PhoneCall] = [], history: Int32 = 0, allowsAudio: Bool = false, audio: CallAudio? = nil) {
+        self.init()
+        (self.access, self.calls, self.history, audioAccess) = (access, calls, history, allowsAudio)
+        if let audio { self.audio = audio }
+    }
+}
+
+nonisolated extension PhoneCall {
+    init(id: String, number: String? = nil, name: String? = nil, state: State, seconds: Int32? = nil, actions: [CallAction] = []) {
+        self.init()
+        (self.id, self.state, self.actions) = (id, state, actions)
+        if let number { self.number = number }
+        if let name { self.name = name }
+        if let seconds { self.seconds = seconds }
+    }
+}
+
+nonisolated extension CallAudio {
+    init(muted: Bool, devices: [Device], device: String? = nil) {
+        self.init()
+        (self.muted, self.devices) = (muted, devices)
+        if let device { self.device = device }
+    }
+}
+
+nonisolated extension CallAudio.Device {
+    init(id: String, name: String, kind: CallAudio.Kind) {
+        self.init()
+        (self.id, self.name, self.kind) = (id, name, kind)
+    }
+}
+
+nonisolated extension CallList {
+    init(id: Int32, page: Page<CallRecord>) {
+        self.init()
+        (self.id, items, total) = (id, page.items, Int32(page.total))
+        if let cursor = page.next { next = cursor }
+    }
+}
+
+nonisolated extension CallRecord {
+    init(id: String, number: String? = nil, name: String? = nil, kind: Kind, time: Int64, seconds: Int32 = 0) {
+        self.init()
+        (self.id, self.kind, self.time, self.seconds) = (id, kind, time, seconds)
+        if let number { self.number = number }
+        if let name { self.name = name }
+    }
+}
+
+nonisolated extension CallResult {
+    init(request: Int32, failure: Failure? = nil) {
+        self.init()
+        self.request = request
+        if let failure { self.failure = failure }
+    }
+}
