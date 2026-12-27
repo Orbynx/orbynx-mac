@@ -40,11 +40,14 @@ final class ClipboardSyncTests {
         sync.received(.init(id: id, text: text, seconds: seconds), from: "p")
     }
 
+    private var last: ClipboardSync.Item? { sync.history(of: "p").first }
+    private var history: [String] { sync.history(of: "p").map(\.text) }
+
     @Test(arguments: ["Hi", "one\ntwo\r\n\tthree\n", "https://example.com/?q=1&b=ü#x", "Hé 👩‍💻 日本語 مرحبا"])
     func textArrivesUnchanged(text: String) {
         receive(1, text, seconds: 2)
         #expect(pasteboard.texts == [text])
-        #expect(sync.last(from: "p") == .init(id: 1, text: text, isTooLong: false, copiedAt: Self.now - 2, isPlaced: true))
+        #expect(last == .init(id: 1, text: text, isTooLong: false, copiedAt: Self.now - 2, isPlaced: true))
     }
 
     // MARK: - Duplicates
@@ -80,9 +83,9 @@ final class ClipboardSyncTests {
         pasteboard.copy("mine")
         receive(2, "b", seconds: 61)
         #expect(pasteboard.texts == ["a", "mine"])
-        #expect(sync.last(from: "p")?.isPlaced == false)
-        sync.place(from: "p")
-        #expect(pasteboard.texts.last == "b" && sync.last(from: "p")?.isPlaced == true)
+        #expect(last?.isPlaced == false)
+        sync.place(2, of: "p")
+        #expect(pasteboard.texts.last == "b" && last?.isPlaced == true)
     }
 
     @Test func whatWasCopiedJustNowAlwaysArrives() {
@@ -95,23 +98,79 @@ final class ClipboardSyncTests {
     /// Nobody knows what was copied on this Mac before.
     @Test func anOldTextIsNotPlacedAfterLaunch() {
         receive(1, "old", seconds: 600)
-        #expect(pasteboard.puts == 0 && sync.last(from: "p")?.text == "old")
+        #expect(pasteboard.puts == 0 && last?.text == "old")
+    }
+
+    // MARK: - History
+
+    @Test func onlyTheLastTextsAreKept() {
+        for id in 1...25 { receive(Int64(id), "text \(id)") }
+        #expect(history == (6...25).reversed().map { "text \($0)" })
+    }
+
+    @Test func aTextThatIsCopiedAgainMovesToTheTop() {
+        for (id, text) in ["a", "b", "c", "a"].enumerated() { receive(Int64(id), text) }
+        #expect(history == ["a", "c", "b"])
+        #expect(last?.id == 3)
+    }
+
+    @Test func anEarlierTextCanBeUsedAgain() {
+        receive(1, "a")
+        receive(2, "b")
+        sync.place(1, of: "p")
+        #expect(pasteboard.texts == ["a", "b", "a"] && history == ["b", "a"], "it keeps its place")
+        sync.place(9, of: "p")
+        #expect(pasteboard.puts == 3)
+    }
+
+    @Test func whatTheUserRemovedDoesNotComeBack() {
+        receive(1, "a")
+        receive(2, "b")
+        sync.remove(2, of: "p")
+        #expect(history == ["a"])
+        receive(2, "b", seconds: 30)
+        #expect(history == ["a"], "the phone sends its last text again after a lost connection")
+        sync.clear("p")
+        receive(2, "b", seconds: 40)
+        #expect(history.isEmpty && pasteboard.puts == 2)
+        receive(3, "b")
+        #expect(history == ["b"], "a new copy of it")
+    }
+
+    @Test func eachDeviceHasItsOwn() {
+        receive(1, "a")
+        sync.received(.init(id: 1, text: "b"), from: "q")
+        sync.clear("p")
+        #expect(history.isEmpty && sync.history(of: "q").map(\.text) == ["b"])
+    }
+
+    @Test func aTextThatIsTooLongIsShownOnlyUntilTheNext() {
+        receive(1, "a")
+        sync.received(.init(id: 2, text: "", tooLong: true), from: "p")
+        #expect(sync.history(of: "p").map(\.isTooLong) == [true, false])
+        receive(3, "b")
+        #expect(history == ["b", "a"])
+    }
+
+    @Test func theSummaryIsOneLine() {
+        receive(1, "\n\t one\n\n two\r\n" + String(repeating: "x", count: 5_000))
+        #expect(last?.summary.hasPrefix("one two xxx") == true && (last?.summary.count ?? 0) <= 300)
     }
 
     // MARK: - What isn't placed
 
     @Test func aTextThatIsTooLongChangesNothing() {
         sync.received(.init(id: 1, text: "", tooLong: true), from: "p")
-        sync.place(from: "p")
+        sync.place(1, of: "p")
         #expect(pasteboard.puts == 0)
-        #expect(sync.last(from: "p")?.isTooLong == true && sync.last(from: "p")?.isPlaced == false)
+        #expect(last?.isTooLong == true && last?.isPlaced == false)
     }
 
     @Test func itCanBeTurnedOffForOneDevice() {
         #expect(sync.isOn("p"))
         sync.turn(false, for: "p")
         receive(1, "a")
-        #expect(pasteboard.puts == 0 && sync.last(from: "p") == nil)
+        #expect(pasteboard.puts == 0 && last == nil)
         sync.received(.init(id: 1, text: "b"), from: "q")
         #expect(pasteboard.texts == ["b"])
 
@@ -127,7 +186,7 @@ final class ClipboardSyncTests {
         sync.turn(false, for: "p")
         sync.turn(false, for: "q")
         sync.keep(only: ["q"])
-        #expect(sync.last(from: "p") == nil && sync.isOn("p") && !sync.isOn("q"))
+        #expect(last == nil && sync.isOn("p") && !sync.isOn("q"))
         #expect(!ClipboardSync(pasteboard: pasteboard, defaults: defaults).isOn("q"))
     }
 

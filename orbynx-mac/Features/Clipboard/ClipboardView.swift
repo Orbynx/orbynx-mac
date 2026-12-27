@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Clipboard page of one linked device: whether sync works, the switch for
-/// it, and the last text that arrived.
+/// it, and the last texts that arrived.
 struct ClipboardView: View {
     let device: LinkedDevice
     let sync: ClipboardSync
@@ -14,6 +14,7 @@ struct ClipboardView: View {
     @State private var isOutdated = false
 
     private var isConnected: Bool { device.status == .connected }
+    private var history: [ClipboardSync.Item] { sync.history(of: device.id) }
     private var isOn: Bool { sync.isOn(device.id) }
     private var status: ClipboardStatus {
         ClipboardStatus(isOn: isOn, isConnected: isConnected, access: access, isOutdated: isOutdated)
@@ -32,11 +33,15 @@ struct ClipboardView: View {
                 }
                 .entrance(appeared, delay: 0)
                 statusCard.entrance(appeared, delay: 0.05)
-                if let item = sync.last(from: device.id) {
-                    ClipboardItemCard(item: item) { sync.place(from: device.id) }
+                if let newest = history.first {
+                    NewestTextCard(item: newest) { sync.place(newest.id, of: device.id) } onRemove: { sync.remove(newest.id, of: device.id) }
                         .transition(.opacity.combined(with: .offset(y: 8)))
                 }
-                Text("Only text and links are sent, encrypted and directly between your devices. Passwords that an app marks as sensitive stay on the phone. Orbynx doesn't save what you copy.")
+                if history.count > 1 {
+                    EarlierTextsCard(items: Array(history.dropFirst())) { sync.place($0, of: device.id) } onRemove: { sync.remove($0, of: device.id) } onClear: { sync.clear(device.id) }
+                        .transition(.opacity.combined(with: .offset(y: 8)))
+                }
+                Text("Only text and links are sent, encrypted and directly between your devices. Passwords that an app marks as sensitive stay on the phone. Orbynx keeps the last \(ClipboardSync.limit) texts until you quit it, and never saves them.")
                     .font(Theme.caption)
                     .foregroundStyle(Theme.tertiaryInk)
                     .lineSpacing(3)
@@ -47,7 +52,7 @@ struct ClipboardView: View {
             .padding(28)
             .frame(maxWidth: .infinity)
             .animation(.smooth(duration: 0.3), value: status)
-            .animation(.smooth(duration: 0.3), value: sync.last(from: device.id))
+            .animation(.smooth(duration: 0.3), value: history.map(\.id))
         }
         .scrollBounceBehavior(.basedOnSize)
         .onAppear { appeared = true }
@@ -95,54 +100,5 @@ struct ClipboardView: View {
         case .noAccess, .outdated: Theme.warning
         case .off, .offline, .waiting: Theme.secondaryInk
         }
-    }
-}
-
-/// The last text of a phone, and whether this Mac's clipboard got it.
-private struct ClipboardItemCard: View {
-    let item: ClipboardSync.Item
-    let onCopy: () -> Void
-
-    /// Enough to recognize it. Laying out all of it would be slow.
-    private static let previewLength = 1_200
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Last copied on the phone")
-                        .font(Theme.title)
-                        .foregroundStyle(Theme.ink)
-                    HStack(spacing: 5) {
-                        Text(item.copiedAt, format: .dateTime.day().month().hour().minute())
-                        if let note { Text(verbatim: "· \(note)") }
-                    }
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.secondaryInk)
-                }
-                Spacer(minLength: 0)
-                if !item.isPlaced, !item.isTooLong {
-                    Button("Copy", action: onCopy).buttonStyle(SecondaryButtonStyle())
-                }
-            }
-            if !item.isTooLong {
-                // From the phone: no Markdown, no links.
-                Text(verbatim: String(item.text.prefix(Self.previewLength)))
-                    .font(Theme.body)
-                    .foregroundStyle(Theme.ink)
-                    .lineSpacing(3)
-                    .lineLimit(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.subtleSurface))
-            }
-        }
-        .padding(20)
-        .cardStyle()
-    }
-
-    private var note: String? {
-        if item.isTooLong { return "Too long to send" }
-        return item.isPlaced ? "Put on this Mac's clipboard" : "Not on this Mac's clipboard, because it was copied while the phone was away"
     }
 }
