@@ -6,7 +6,7 @@ Orbynx securely links a user's own devices and lets them talk directly over the 
 
 ## 1. Current state and next task
 
-**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While a Mac is linked, the phone announces itself, answers its linked Macs, and publishes its battery and screen time to them, also when the app is closed. Macs can browse its files and photos and download them, and see, answer and clear its notifications, and read, search and send its texts (SMS). They can show its screen live, after its user allowed it on the phone, and then control it: touch, keys and typing. See §8 for what is tested and what is not.
+**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While a Mac is linked, the phone announces itself, answers its linked Macs, and publishes its battery and screen time to them, also when the app is closed. Macs can browse its files and photos and download them, and see, answer and clear its notifications, and read, search and send its texts (SMS). They can show its screen live, after its user allowed it on the phone, and then control it: touch, keys and typing. They can show its history of calls and contacts, and answer, decline, end and make calls. See §8 for what is tested and what is not.
 
 **Mac, already built:** its side of the same. It connects to a linked phone by itself and keeps an encrypted session open.
 
@@ -32,7 +32,9 @@ The user started mirroring on 2026-12-27: the Mac shows the phone's screen live,
 
 The user started controlling the phone from the Mac on 2026-12-27: tap, drag, swipe, long press, Back, Home, Recents, notifications, typing, volume and power. It is built, and the user says that it works on the real phone. **Next:** what §8 lists as not tested. On the same day, the user asked for a way to keep the phone unlocked while it charges. It is built, and a first check on the real phone worked. **Next:** what §8 lists as not tested.
 
-Out of scope until all five work: clipboard, calls.
+The user started calls on 2026-12-27: the history, contacts, calling, answering, declining (also with a text) and ending, and switching the microphone of a call. It is built and has only unit tests, as the user asked. Switching the microphone does not work on the user's phone yet, because it lacks `MANAGE_ONGOING_CALLS` (§5), and the user postponed it on the same day. **Next:** what the user finds with the rest on the real phone, and what §8 lists as not tested.
+
+Out of scope until all five work: clipboard.
 
 Update this section and §8 whenever a step is completed.
 
@@ -130,7 +132,7 @@ The Noise session replaces the HKDF pairing secret of earlier versions. The prot
 
 A missing field reads as 0, `""` or unspecified, never as an error. So check what must be there (`hasPage()`, `isValid`).
 
-Types `01` to `06` are for pairing, `10` to `43` for a session with a linked Mac. Each group is refused in the other place.
+Types `01` to `06` are for pairing, `10` to `4A` for a session with a linked Mac. Each group is refused in the other place.
 
 A session with a linked Mac (`MacSessions`):
 - The Mac connects to the announced port (§4.6) as the Noise initiator, with the phone's pinned key. The phone is the responder.
@@ -145,6 +147,7 @@ A session with a linked Mac (`MacSessions`):
 - With the topic `texts`, the phone sends `textsChanged` at once and after each change. The Mac then sends `listConversations`, `listTexts` and `listContacts`, each answered with its list or `filesFailed`, `sendText`, answered with one `textResult`, and `markRead`, which has no answer. The rules are in the same place, under "Texts". "Text" is an SMS here, because "message" already means a `PeerMessage`.
 - With the topic `mirroring`, the phone sends `mirrorReady` once. The Mac then sends `startMirror`, and the phone asks its user. The answer is `mirrorVideo` and then one `mirrorFrame` after the other, or `mirrorEnded`. The Mac answers each whole frame with `mirrorFrameReceived`. `stopMirror` has no answer. The rules are in the same place, under "Mirroring".
 - With the topic `control`, the phone sends `controlState` at once and after each change. While it shows its screen, the Mac then sends `touchScreen`, `pressKey` and `typeText`, which have no answer. The rules are in the same place, under "Control".
+- With the topic `calls`, the phone sends `callState` at once and after each change. The Mac then sends `listCalls`, answered with `calls` or `filesFailed`, `listContacts`, and `placeCall`, `controlCall` and `changeCallAudio`, each answered with one `callResult`. The rules are in the same place, under "Calls". Declining with a text is `controlCall` and then `sendText`.
 - `notLinked` may also come later, when a user removes the other device. The receiver keeps its entry until its own user removes it.
 
 ### 4.5 What the phone reports about itself
@@ -201,6 +204,9 @@ Permissions and backup:
 - The battery exemption has no permission here either. `MacScreen` shows whether Orbynx has it, and opens the app info, where the user picks Unrestricted.
 - Backup and device transfer are off for everything, so a restored phone cannot copy another's identity.
 
+- `READ_CALL_LOG`, `READ_PHONE_STATE`, `ANSWER_PHONE_CALLS`, `CALL_PHONE` and `READ_CONTACTS` are for calls. `MacScreen` asks for them. Without the contacts, Macs see numbers and no names.
+- `MANAGE_ONGOING_CALLS` is for muting and holding calls, and for choosing their microphone. Android has no switch for it: it gives it to the companion apps of watches, or over adb (`../orbynx-mac/scripts/install.sh --call-audio`). Without it, everything else about calls works. ColorOS (CPH2603, Android 15) refuses it over adb until "Disable permission monitoring" is on in the developer options, although it lists the right as granted to adb.
+
 ## 6. Code layout and conventions
 
 One folder for each area. Only `devices/` has folders below it, one for each responsibility. Its screens and what those folders share stay in `devices/` itself:
@@ -208,7 +214,7 @@ One folder for each area. Only `devices/` has folders below it, one for each res
 ```
 app/src/main/java/com/orbynx/orbynx_android/
   app/            OrbynxApplication (creates the services), MainActivity, MainViewModel, splash, themes screen
-  background/     BackgroundService (PresenceService, ReportService, FileService, PhotoService, TransferService, NotificationService, TextService, MirrorService, ControlService, UnlockedService), ForegroundService
+  background/     BackgroundService (PresenceService, ReportService, FileService, PhotoService, TransferService, NotificationService, TextService, MirrorService, ControlService, CallService, UnlockedService), ForegroundService
   security/       DeviceIdentity, DeviceIdentityManager, KeystoreStorage
   pairing/        PairingPayload, PairingSessionValidator, PairingService, ScanScreen, CameraScanner
   devices/        DevicesScreen, MacScreen, ThisPhone
@@ -219,9 +225,10 @@ app/src/main/java/com/orbynx/orbynx_android/
   photos/         PhonePhotos, AlbumKey, MediaStorePhotos
   notifications/  PhoneNotifications, NotificationReader, PhoneNotificationListener
   messages/       PhoneTexts (with ReadMarks), PhoneNumbers, SystemTexts, TextSender
+  calls/          PhoneCalls, LiveCalls (with CallTracker), SystemCalls (with SystemCallLog), PhoneCallService
   mirroring/      PhoneMirror, ScreenVideo, ScreenCapture, MirrorConsent
   control/        PhoneControl, PhoneControlService, StayUnlocked
-  communication/  SecureChannel, PeerMessage, Page, and the limits and checks: DeviceMessages, ReportMessages, FileMessages, PhotoMessages, NotificationMessages, TextMessages, MirrorMessages, ControlMessages
+  communication/  SecureChannel, PeerMessage, Page, and the limits and checks: DeviceMessages, ReportMessages, FileMessages, PhotoMessages, NotificationMessages, TextMessages, MirrorMessages, ControlMessages, CallMessages. TimePosition is where a list by time goes on
   shared/         TCPConnection, MessageFrame, NetworkError, LocalNetwork, PrintableText, theme, common UI
 app/src/test/          unit tests, same folders
 app/src/sharedTest/    TestMessages: short ways to make messages, for both kinds of tests
@@ -371,6 +378,14 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - Never log texts, names or numbers.
 - `PhoneNumbers`: which numbers are the same (`key`), which can get a text, and `ContactNames`, the name for a number.
 - `TextSender`: sends one text with Android's `SmsManager`, in parts if it is long, and waits up to 40 seconds until the mobile network took all of them. With two SIMs, it uses the default one for SMS.
+- `PhoneCalls`: `states()` for Macs, `list(request)` for the history, and `perform(request)`, which always has an answer. It has no Android classes: `CallStore` and `CallController` are what it needs from the system. Invariants:
+  - The sound of a call never leaves the phone, because Android gives it to no app. Macs can only choose where it goes.
+  - Each call says what can be done with it now (`actions`), so that Macs show no button that can't work.
+  - While `PhoneCallService` runs, it handles the calls, otherwise `SystemCalls`. If the service is allowed, what `SystemCalls` sees waits 1.5 seconds for it. Otherwise the same call would come up twice with different ids.
+  - A call outside the contract is made valid or left out, because it would end the session.
+  - Never log names or numbers.
+- `SystemCalls`: sees and handles calls with normal permissions, for one call at a time. `CallTracker` turns the states of the phone into calls. Android says neither when an outgoing call was answered nor who holds, so there is no time for those. With a second caller, only Answer is offered: Android would end the other call instead of declining.
+- `PhoneCallService`: an `InCallService` next to the app for calls, which the system starts for each call with `MANAGE_ONGOING_CALLS`. It knows every call, and can mute, hold and choose the device: with endpoints since Android 14, before that with audio routes and Bluetooth devices.
 - `PhoneMirror`: `show(request)` is the whole answer to a Mac, `watcher` the name of the Mac that sees the screen, and `stop()` is for the phone's user. Without Android classes. Invariants:
   - The user is asked each time, and nothing is recorded before.
   - One Mac at a time, counted from the question on. Another one gets `BUSY`.
@@ -441,9 +456,11 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **Control on a real phone, reported by the user on 2026-12-27** (CPH2603, Android 15, debug build, the real Mac app): it works, also dragging on the screen in the phone's own window, without single results. At first nothing did, because the switch on the phone was still off and the drawn phone didn't say so. Now it does, and the notification has Allow Control. That button was added after the user's test: all 41 device tests pass with it, but nobody has pressed it yet.
 **Staying unlocked, checked on 2026-12-27 with unit tests** (239 in all) **and on the emulator** (Android 17, debug build): all 42 device tests pass. `StayUnlockedDeviceTest` uses the real window: the screen stays on longer than Android's own time, gets dark after 30 seconds, stays dark when a Mac touches it, gets bright when someone touches the phone, can be turned off, and turns off after unplugging. The switch in the app did the same with the app closed. With a PIN, the phone was locked after unplugging, and stayed locked when it charged again. An emulator has no real light, so how dark it gets was not seen.
 **Staying unlocked on a real phone, checked on 2026-12-27** (CPH2603, Android 15, debug build, charging by USB, while the Mac showed its screen): after 30 seconds, the brightness fell from 1799 to 35, the phone stayed awake, and the Mac stayed connected. This was watched for less than a minute. The user says that the picture on the Mac stays bright.
-**Not tested yet:** staying unlocked on a real phone for longer: unplugging, its fast charger, and what hours of the same picture do to the screen. Also control on a real phone in detail: how fast it reacts, OPPO's own gestures, turning the phone while touching it, a phone that is locked with a PIN, and other keyboards. Also mirroring on a real phone in detail: its speed, sharpness and delay were not measured, nor its battery use. Also turning and locking the phone, stopping on either side, starting it with the app closed, a long time, whether OPPO's battery manager disturbs it, and a release build. Also mirroring together with a large download. Also the single foreground service on a real phone with the Mac app. Also every feature with the new messages on a phone, and linking a phone with them. Also messages on a phone beyond the screenshot above: how fast a search is in many texts, the dialog for a new one, failures, long texts, two SIMs, what was read on a Mac after a restart of either app, and with the app closed or the screen off. Also albums on any phone: which ones the CPH2603 has, whether its gallery marks favorites in Android's index, and photos that are in no folder. Also scrolling through all photos on the real phone, and photos in a release build. Notifications on the real phone with the screen off and not charging, for a whole day, and real one-time codes. Also the new announcement after a hotspot restart on the real phone. Also downloads on a real phone, over Wi-Fi, with the screen off (OPPO's battery manager may still freeze the app, as above), and leaving the Wi-Fi in the middle. The dark palettes on a real phone, files on a real phone, the way to the "All files access" page, and taking the access back. Also the battery use of the background services, and whether a sleeping Wi-Fi chip misses the Mac's search; they do not start after the phone restarts, until the app is opened. Also battery and screen time in a release build on a real phone, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
+**Calls, checked on 2026-12-27 with unit tests:** the contract, sessions, the history with search and pages, and following calls, with a made-up store and controller. The code that talks to Android (`SystemCalls`, `SystemCallLog`, `PhoneCallService`) has no tests and never ran.
+**Not tested yet:** calls on a phone, apart from the permissions, which the user allowed on the CPH2603 on 2026-12-27: answering, declining with and without a text, ending, calling, two calls at once, two SIM cards, hidden numbers, and calls while the phone is locked. Whether `--call-audio` is enough for `PhoneCallService` is taken from Android's documentation and source, and some makers may change it. Also staying unlocked on a real phone for longer: unplugging, its fast charger, and what hours of the same picture do to the screen. Also control on a real phone in detail: how fast it reacts, OPPO's own gestures, turning the phone while touching it, a phone that is locked with a PIN, and other keyboards. Also mirroring on a real phone in detail: its speed, sharpness and delay were not measured, nor its battery use. Also turning and locking the phone, stopping on either side, starting it with the app closed, a long time, whether OPPO's battery manager disturbs it, and a release build. Also mirroring together with a large download. Also the single foreground service on a real phone with the Mac app. Also every feature with the new messages on a phone, and linking a phone with them. Also messages on a phone beyond the screenshot above: how fast a search is in many texts, the dialog for a new one, failures, long texts, two SIMs, what was read on a Mac after a restart of either app, and with the app closed or the screen off. Also albums on any phone: which ones the CPH2603 has, whether its gallery marks favorites in Android's index, and photos that are in no folder. Also scrolling through all photos on the real phone, and photos in a release build. Notifications on the real phone with the screen off and not charging, for a whole day, and real one-time codes. Also the new announcement after a hotspot restart on the real phone. Also downloads on a real phone, over Wi-Fi, with the screen off (OPPO's battery manager may still freeze the app, as above), and leaving the Wi-Fi in the middle. The dark palettes on a real phone, files on a real phone, the way to the "All files access" page, and taking the access back. Also the battery use of the background services, and whether a sleeping Wi-Fi chip misses the Mac's search; they do not start after the phone restarts, until the app is opened. Also battery and screen time in a release build on a real phone, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
 
 **Decisions**
+- **2026-12-27: Calls work with normal permissions, and their audio only after a setup over adb.** *Reason:* Orbynx should not replace the phone's own app for calls, and muting or choosing the microphone needs `MANAGE_ONGOING_CALLS`. Android gives that to the companion app of a watch. Saying that a Mac is a watch would get it too, but it would tell the user something untrue.
 - **2026-12-27: The screen travels as H.264 in the open Noise session**, over TCP and as Protocol Buffers, as the user asked. *Reason:* the session already encrypts and proves both devices, and every phone and Mac has H.264 in hardware. The Mac answers each frame, which keeps the delay small although TCP never drops anything.
 - **2026-12-27: Macs control the phone with an accessibility service**, as the user asked for control. It replaces the decision of the same day to only show the screen. *Reason:* Android has no other way for an app to touch others. It asks neither for events nor for the content of windows, and works only for the Mac that the user lets see the screen.
 - **2026-12-27: The phone can stay unlocked while it charges**, with `FLAG_KEEP_SCREEN_ON` in an overlay, as the user asked. *Reason:* no app may unlock a phone. The overlay belongs to the accessibility service, so it needs no permission to draw over other apps.
