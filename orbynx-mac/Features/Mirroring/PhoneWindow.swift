@@ -3,8 +3,8 @@ import Observation
 import SwiftUI
 
 /// A phone in a window of its own, which has the phone's shape and stays in
-/// front of other apps, on every desktop. It never takes the keyboard from the
-/// app that the user is working in.
+/// front of other apps, on every desktop. It takes the keyboard only after a
+/// click on a screen that this Mac controls, to type there.
 @Observable
 final class PhoneWindow {
     let mirror: ScreenMirror
@@ -108,6 +108,9 @@ final class PhoneWindow {
     }
 
     private final class Panel: NSPanel {
+        /// A window without a title bar can't by itself. `becomesKeyOnlyIfNeeded` says when.
+        override var canBecomeKey: Bool { true }
+
         /// The empty part of the window may be outside the screen, so that the phone reaches its edge.
         override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     }
@@ -125,15 +128,17 @@ final class PhoneWindows {
     @ObservationIgnored private let mirrors: ScreenMirrors
     @ObservationIgnored private let device: (_ id: String) -> LinkedDevice?
     @ObservationIgnored private let canMirror: (_ id: String) -> Bool
+    @ObservationIgnored private let control: (_ id: String) -> ControlAccess
     @ObservationIgnored private let onPutBack: (_ id: String) -> Void
     @ObservationIgnored private let defaults: UserDefaults
 
     /// - Parameter onPutBack: shows the page of that phone.
     init(
         mirrors: ScreenMirrors, device: @escaping (_ id: String) -> LinkedDevice?, canMirror: @escaping (_ id: String) -> Bool,
-        defaults: UserDefaults = .standard, onPutBack: @escaping (_ id: String) -> Void
+        control: @escaping (_ id: String) -> ControlAccess = { _ in .unsupported }, defaults: UserDefaults = .standard, onPutBack: @escaping (_ id: String) -> Void
     ) {
-        (self.mirrors, self.device, self.canMirror, self.defaults, self.onPutBack) = (mirrors, device, canMirror, defaults, onPutBack)
+        (self.mirrors, self.device, self.canMirror, self.control) = (mirrors, device, canMirror, control)
+        (self.defaults, self.onPutBack) = (defaults, onPutBack)
     }
 
     var openIds: Set<String> { Set(windows.keys) }
@@ -146,6 +151,7 @@ final class PhoneWindows {
         windows[id] = window
         window.show(FloatingPhone(
             window: window, device: { [device] in device(id) }, canMirror: { [canMirror] in canMirror(id) },
+            control: { [control] in control(id) },
             onPutBack: { [weak self] in self?.putBack(id) }, onClose: { [weak self] in self?.close(id) }
         ))
     }

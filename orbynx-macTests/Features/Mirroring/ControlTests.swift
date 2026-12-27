@@ -191,4 +191,10 @@ struct ControlTests {
             }
         }
     }
+
+    @Test func aHintSaysWhatIsMissing() {
+        #expect(ControlAccess.allowed.hint(phone: "Pixel") == nil)
+        #expect(ControlAccess.notAllowed.hint(phone: "Pixel")?.contains("Allow Control") == true)
+        #expect(ControlAccess.unsupported.hint(phone: "Pixel")?.contains("Update") == true)
+    }
 }

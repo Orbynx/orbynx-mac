@@ -64,15 +64,21 @@ struct PhoneWindowTests {
 
     // MARK: - The windows
 
-    private func windows(put: @escaping (String) -> Void = { _ in }) throws -> (ScreenMirrors, PhoneWindows) {
-        let mirrors = ScreenMirrors { _, _ in
+    private func windows(
+        control: ControlAccess = .unsupported, onInput: @escaping (ControlInput) -> Void = { _ in }, put: @escaping (String) -> Void = { _ in }
+    ) throws -> (ScreenMirrors, PhoneWindows) {
+        let mirrors = ScreenMirrors { _, receiver in
+            if control != .unsupported, let video = try? TestVideo.encode(width: 864, height: 1920, grays: [90]) {
+                try? receiver.start(TestVideo.video(video.parameters, width: 864, height: 1920))
+                _ = try? receiver.show(video.frames[0])
+            }
             try? await Task.sleep(for: .seconds(60))
             return .cancelled
-        }
+        } onInput: { onInput($1) }
         let device = LinkedDevice(id: "a", name: "Pixel", model: "", platform: "", kind: .phone, fingerprint: "", pairedAt: .now, lastConnectedAt: nil, status: .connected)
         let defaults = try #require(UserDefaults(suiteName: "phone-window-tests"))
         defaults.removePersistentDomain(forName: "phone-window-tests")
-        return (mirrors, PhoneWindows(mirrors: mirrors, device: { _ in device }, canMirror: { _ in true }, defaults: defaults, onPutBack: put))
+        return (mirrors, PhoneWindows(mirrors: mirrors, device: { _ in device }, canMirror: { _ in true }, control: { _ in control }, defaults: defaults, onPutBack: put))
     }
 
     @Test func mirroringGoesOnOutsideAndBack() throws {
@@ -141,6 +147,107 @@ struct PhoneWindowTests {
         #expect(panel.frame == next)
         window.dragEnded()
         windows.close("a")
+    }
+
+    /// With real events: the screen is touched, the drawn buttons are pressed, and only the top moves the window.
+    @Test func theScreenAndTheButtonsControlThePhone() async throws {
+        var inputs: [ControlInput] = []
+        let (mirrors, windows) = try windows(control: .allowed, onInput: { inputs.append($0) })
+        windows.popOut("a")
+        defer { windows.close("a") }
+        let window = try #require(windows.window(of: "a")), panel = window.panel
+        mirrors.mirror(of: "a").start()
+        try await eventually("live") { mirrors.mirror(of: "a").isLive }
+        try await Task.sleep(for: .milliseconds(700))
+        let start = panel.frame, metrics = window.metrics
+        /// From the middle of the phone, downwards.
+        func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws {
+            panel.sendEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: start.width / 2 + x, y: start.height / 2 - y), modifierFlags: [],
+                timestamp: 5, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )))
+        }
+        var pointer = CGPoint(x: 600, y: 400)
+        window.pointer = { pointer }
+        try send(.leftMouseDown, 0, 0)
+        // The window would only follow from the second step on.
+        for step in 1...4 {
+            pointer.x += 10
+            try send(.leftMouseDragged, CGFloat(step) * 10, 0)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try send(.leftMouseUp, 40, 0)
+        #expect(panel.frame == start, "dragging is for the phone")
+        var touches: [(TouchScreen.Phase, CGPoint)] = []
+        for case .touch(let phase, let place, _, _) in inputs { touches.append((phase, place)) }
+        #expect(touches.map { $0.0 } == [.down, .move, .move, .move, .move, .up])
+        #expect(inputs.count == 6)
+        if touches.count == 6 {
+            let (first, last): (CGPoint, CGPoint) = (touches[0].1, touches[5].1)
+            #expect(abs(first.x - 432) < 2 && abs(first.y - 960) < 2)
+            let way: CGFloat = 40 * 864 / metrics.screen.width
+            #expect(abs(last.x - first.x - way) < 2)
+        }
+
+        inputs = []
+        for button in SideButtons.Button.allCases {
+            let zone = PhoneButtonPlace(button, shape: mirrors.mirror(of: "a").shape, metrics: metrics).zone
+            try send(.leftMouseDown, zone.midX, zone.midY)
+            try await Task.sleep(for: .milliseconds(80))
+            try send(.leftMouseUp, zone.midX, zone.midY)
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        #expect(inputs == [.key(.volumeUp), .key(.volumeDown), .key(.power)])
+        #expect(panel.frame == start)
+
+        func drag(_ x: CGFloat, _ y: CGFloat) async throws {
+            try send(.leftMouseDown, x, y)
+            for step in 1...4 {
+                pointer.x += 10
+                try send(.leftMouseDragged, x + CGFloat(step) * 5, y)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try send(.leftMouseUp, x + 20, y)
+        }
+        // The other edges, and the controls next to the phone.
+        let (right, bottom) = (metrics.bodySize.width / 2, metrics.bodySize.height / 2)
+        for place in [CGPoint(x: 3 - right, y: 0), CGPoint(x: 0, y: bottom - 3), CGPoint(x: right + 42, y: 0)] {
+            try await drag(place.x, place.y)
+            #expect(panel.frame == start, "\(place)")
+        }
+        #expect(inputs.count == 3)
+        // The handle above the phone. The pointer moves 40, and the first 10 start it.
+        try await drag(0, -bottom - 10)
+        #expect(panel.frame.minX == start.minX + 30 && inputs.count == 3)
+    }
+
+    /// Doing nothing would look broken.
+    @Test func withoutPermissionEveryClickSaysWhy() async throws {
+        var inputs = 0
+        let (mirrors, windows) = try windows(control: .notAllowed, onInput: { _ in inputs += 1 })
+        windows.popOut("a")
+        defer { windows.close("a") }
+        let window = try #require(windows.window(of: "a")), panel = window.panel, mirror = mirrors.mirror(of: "a")
+        #expect(mirror.keys(.notAllowed) == nil, "there is no screen yet")
+        mirror.start()
+        try await eventually("live, and says it once by itself") { mirror.isLive && mirror.isExplaining }
+        try await Task.sleep(for: .milliseconds(500))
+        func click(_ place: CGPoint) async throws {
+            mirror.explainControl(for: .zero)
+            try await eventually("hidden") { !mirror.isExplaining }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                panel.sendEvent(try #require(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: panel.frame.width / 2 + place.x, y: panel.frame.height / 2 - place.y), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                )))
+                try await Task.sleep(for: .milliseconds(60))
+            }
+            try await eventually("says why") { mirror.isExplaining }
+        }
+        try await click(.zero)
+        let zone = PhoneButtonPlace(.volumeUp, shape: mirror.shape, metrics: window.metrics).zone
+        try await click(CGPoint(x: zone.midX, y: zone.midY))
+        #expect(inputs == 0)
     }
 
     @Test func theSizeIsKept() throws {

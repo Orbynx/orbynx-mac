@@ -7,6 +7,7 @@ struct MirroringView: View {
     let mirror: ScreenMirror
     /// The phone's app can show its screen.
     let canMirror: Bool
+    var control = ControlAccess.unsupported
     /// The phone is in its own window now.
     var isOut = false
     /// Gets the frame of the drawn phone in this window.
@@ -30,7 +31,7 @@ struct MirroringView: View {
                     // The rail on one side, and as much on the other, so that the phone stays in the middle.
                     width: space.size.width - 2 * (MirrorRail.width + Self.gap), height: min(space.size.height, Self.maxHeight)
                 ))
-                PhoneFrame(shape: mirror.shape, metrics: metrics, isLit: mirror.isLive && !isOut) { screen(metrics) }
+                PhoneFrame(shape: mirror.shape, metrics: metrics, isLit: mirror.isLive && !isOut, onKey: isOut ? nil : mirror.keys(control)) { screen(metrics) }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { phoneFrame = $0 }
                     .overlay(alignment: .topTrailing) { rail(next: metrics) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -47,6 +48,11 @@ struct MirroringView: View {
         .animation(.smooth(duration: 0.3), value: isOut)
     }
 
+    private var subtitle: String {
+        guard mirror.isLive else { return "The screen of \(device.name) on this Mac" }
+        return control.hint(phone: device.name) ?? "Live from \(device.name). Click, scroll and type as you do on the phone."
+    }
+
     private static let gap: CGFloat = 22
     /// Larger than this, a phone no longer looks like one.
     private static let maxHeight: CGFloat = 940
@@ -57,11 +63,11 @@ struct MirroringView: View {
                 Text("Mirroring")
                     .font(Theme.display(26))
                     .foregroundStyle(Theme.ink)
-                Text(mirror.isLive ? "Live from \(device.name)" : "The screen of \(device.name) on this Mac")
+                Text(subtitle)
                     .font(Theme.body)
                     .foregroundStyle(Theme.secondaryInk)
                     .contentTransition(.opacity)
-                    .lineLimit(1)
+                    .lineLimit(2, reservesSpace: false)
             }
             Spacer(minLength: 12)
             Button { if isOut { onPutBack() } else { onPopOut(phoneFrame) } } label: {
@@ -84,7 +90,7 @@ struct MirroringView: View {
             }
             .transition(.opacity)
         } else {
-            PhoneScreen(device: device, mirror: mirror, canMirror: canMirror, metrics: metrics).transition(.opacity)
+            PhoneScreen(device: device, mirror: mirror, canMirror: canMirror, control: control, metrics: metrics).transition(.opacity)
         }
     }
 
@@ -92,7 +98,7 @@ struct MirroringView: View {
 
     @ViewBuilder private func rail(next metrics: PhoneMetrics) -> some View {
         if !isOut, case .live(let since) = mirror.state {
-            MirrorRail(since: since, onStop: mirror.stop)
+            MirrorRail(since: since, onStop: mirror.stop, control: control, phone: device.name, onKey: { mirror.keys(control)?($0) })
                 .offset(x: MirrorRail.width + Self.gap, y: metrics.bodySize.height * 0.06)
                 .transition(.opacity.combined(with: .offset(x: reduceMotion ? 0 : -18)))
         }

@@ -7,6 +7,7 @@ struct PhoneScreen: View {
     let mirror: ScreenMirror
     /// The phone's app can show its screen.
     let canMirror: Bool
+    var control = ControlAccess.unsupported
     let metrics: PhoneMetrics
 
     /// Connected for a while, and the phone still hasn't said that it can.
@@ -17,11 +18,12 @@ struct PhoneScreen: View {
     var body: some View {
         ZStack {
             if mirror.isLive {
-                ScreenView(display: mirror.display)
+                ScreenView(display: mirror.display, size: mirror.shape.size, onInput: mirror.input(control))
                     .transition(.opacity)
                     .accessibilityElement()
                     .accessibilityLabel("The screen of \(device.name)")
                     .accessibilityAddTraits(.isImage)
+                    .overlay { if let hint = control.hint(phone: device.name) { controlIsOff(hint) } }
             } else {
                 StandbyScreen(metrics: metrics) { standby }
                     .transition(.opacity)
@@ -29,6 +31,11 @@ struct PhoneScreen: View {
         }
         .background(.black)
         .animation(.smooth(duration: 0.35), value: mirror.state)
+        .animation(.smooth(duration: 0.25), value: mirror.isExplaining)
+        .task(id: mirror.isLive && control != .allowed) {
+            // Once without being asked: nobody would guess it.
+            if mirror.isLive, control != .allowed { mirror.explainControl() }
+        }
         .task(id: isConnected && !canMirror) {
             isTooOld = false
             guard isConnected, !canMirror else { return }
@@ -37,6 +44,34 @@ struct PhoneScreen: View {
             if !Task.isCancelled { isTooOld = true }
         }
     }
+
+    /// Every click says what is missing.
+    private func controlIsOff(_ hint: String) -> some View {
+        ZStack {
+            Color.clear.contentShape(Rectangle()).onTapGesture { mirror.explainControl() }
+            if mirror.isExplaining {
+                VStack(spacing: 7) {
+                    Image(systemName: "hand.tap").font(.system(size: 24, weight: .medium)).padding(.bottom, 3)
+                    Text("Control is off").font(.system(size: 16, weight: .semibold))
+                    Text(hint).font(.system(size: 12.5)).lineSpacing(3).opacity(0.86)
+                }
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(18)
+                .frame(width: Self.hintWidth)
+                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.black.opacity(0.84)))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.2)))
+                .scaleEffect(min(1, metrics.screen.width * 0.9 / Self.hintWidth))
+                .frame(width: metrics.screen.width, height: metrics.screen.height)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private static let hintWidth: CGFloat = 240
 
     @ViewBuilder private var standby: some View {
         switch mirror.state {

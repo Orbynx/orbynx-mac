@@ -23,11 +23,14 @@ final class AppServices {
     /// The screens of the connected devices.
     @ObservationIgnored private(set) lazy var mirrors = ScreenMirrors { [weak self] id, receiver in
         await self?.connections?.mirror(id, to: receiver) ?? .offline
+    } onInput: { [weak self] id, input in
+        self?.connections?.control(id, input)
     }
     /// The phones that the user took out of the window.
     @ObservationIgnored private(set) lazy var phoneWindows = PhoneWindows(
         mirrors: mirrors, device: { [weak self] id in self?.devices.first { $0.id == id } },
         canMirror: { [weak self] in self?.connections?.canMirror($0) ?? false },
+        control: { [weak self] in self?.controlAccess(of: $0) ?? .unsupported },
         onPutBack: { [weak self] id in
             self?.navigation.openMirroring(of: id)
             self?.showWindow()
@@ -40,6 +43,14 @@ final class AppServices {
     /// Opens the window, or brings it to the front. Only a view can do that, so one sets it.
     @ObservationIgnored var showWindow: () -> Void = {}
     @ObservationIgnored private var wakefulness: (any NSObjectProtocol)?
+
+    func controlAccess(of id: String) -> ControlAccess {
+        switch connections?.allowsControl(id) {
+        case nil: .unsupported
+        case false?: .notAllowed
+        case true?: .allowed
+        }
+    }
 
     var devices: [LinkedDevice] { connections?.devices ?? store?.devices ?? [] }
     /// The albums and photos on the connected devices.

@@ -21,6 +21,7 @@ struct HomeView<LinkScreen: View>: View {
     let mirrors: ScreenMirrors
     let phoneWindows: PhoneWindows
     let canMirror: (_ deviceId: String) -> Bool
+    let control: (_ deviceId: String) -> ControlAccess
     /// The notifications of a device.
     let inbox: (_ deviceId: String) -> NotificationInbox?
     /// Stops trusting a device.
@@ -105,7 +106,7 @@ struct HomeView<LinkScreen: View>: View {
                         )
                     } else if page == .mirroring {
                         MirroringView(
-                            device: device, mirror: mirrors.mirror(of: device.id), canMirror: canMirror(device.id),
+                            device: device, mirror: mirrors.mirror(of: device.id), canMirror: canMirror(device.id), control: control(device.id),
                             isOut: phoneWindows.openIds.contains(device.id),
                             onPopOut: { phoneWindows.popOut(device.id, over: MainWindow.onScreen($0)) },
                             onPutBack: { phoneWindows.putBack(device.id) }

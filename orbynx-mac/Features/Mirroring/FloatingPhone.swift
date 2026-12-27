@@ -7,6 +7,7 @@ struct FloatingPhone: View {
     let window: PhoneWindow
     let device: () -> LinkedDevice?
     let canMirror: () -> Bool
+    let control: () -> ControlAccess
     let onPutBack: () -> Void
     let onClose: () -> Void
 
@@ -23,15 +24,15 @@ struct FloatingPhone: View {
     var body: some View {
         if let device = device() {
             let metrics = window.metrics
-            PhoneFrame(shape: mirror.shape, metrics: metrics, isFloating: true) {
-                PhoneScreen(device: device, mirror: mirror, canMirror: canMirror(), metrics: metrics)
+            PhoneFrame(shape: mirror.shape, metrics: metrics, isFloating: true, onKey: mirror.keys(control())) {
+                PhoneScreen(device: device, mirror: mirror, canMirror: canMirror(), control: control(), metrics: metrics)
             }
             .overlay { handle(metrics) }
             .overlay(alignment: .bottomTrailing) { if hasControls { grip } }
             .onHover(perform: hover)
             .overlay(alignment: window.hasControlsOnLeft ? .leading : .trailing) {
                 if hasControls {
-                    controls
+                    controls(device.name)
                         .onHover(perform: hover)
                         .offset(x: (MirrorRail.width + 10) * (window.hasControlsOnLeft ? -1 : 1))
                         .transition(.opacity)
@@ -70,9 +71,12 @@ struct FloatingPhone: View {
             .offset(x: zone.midX, y: zone.midY)
     }
 
-    private var controls: some View {
+    private func controls(_ phone: String) -> some View {
         let since: Date? = if case .live(let since) = mirror.state { since } else { nil }
-        return MirrorRail(since: since, onStop: mirror.stop, onPutBack: onPutBack, onClose: onClose)
+        return MirrorRail(
+            since: since, onStop: mirror.stop, control: control(), phone: phone, onPutBack: onPutBack, onClose: onClose,
+            onKey: { mirror.keys(control())?($0) }
+        )
     }
 
     private var grip: some View {
