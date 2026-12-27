@@ -4,8 +4,8 @@ nonisolated enum DevicePage: String, CaseIterable, Identifiable, Sendable {
 
     var id: Self { self }
 
-    /// The others are planned: neither app has them yet, and their page says so.
-    var isAvailable: Bool { [.dashboard, .files, .mirroring, .notifications, .photos, .messages].contains(self) }
+    /// The clipboard is planned: neither app has it yet, and its page says so.
+    var isAvailable: Bool { self != .clipboard }
 
     var title: String {
         switch self {
@@ -43,7 +43,7 @@ nonisolated enum DevicePage: String, CaseIterable, Identifiable, Sendable {
         case .notifications: "See your phone's notifications on this Mac, answer and clear them."
         case .photos: "Look through your phone's photos, and save them on this Mac."
         case .messages: "Read and send your phone's messages from this Mac."
-        case .calls: "See who is calling your phone, and answer or decline."
+        case .calls: "See who is calling your phone, answer or decline, and call someone."
         }
     }
 }

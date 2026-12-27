@@ -36,6 +36,8 @@ final class AppServices {
             self?.showWindow()
         }
     )
+    /// Calls, while the user isn't looking at their page. It needs no window.
+    @ObservationIgnored private(set) var callPanel: CallPanel?
     /// The launch animation is shown once, not each time the window opens.
     var showsSplash = true
 
@@ -91,6 +93,19 @@ final class AppServices {
             send: { [weak self] id, text, number throws(TextSendError) in
                 guard let connections = self?.connections else { throw .offline }
                 return try await connections.send(text, to: number, from: id)
+            }
+        )
+    }
+    /// The history of calls and the contacts on the connected devices.
+    var calls: CallSource {
+        CallSource(
+            history: { [weak self] id, query, missed, page throws(FileListError) in
+                guard let connections = self?.connections else { throw .offline }
+                return try await connections.calls(on: id, matching: query, missed: missed, page: page)
+            },
+            contacts: { [weak self] id, query, page throws(FileListError) in
+                guard let connections = self?.connections else { throw .offline }
+                return try await connections.contacts(on: id, matching: query, page: page)
             }
         )
     }
@@ -151,9 +166,19 @@ final class AppServices {
             }
         )
         self.banners = banners
+        let callPanel = CallPanel(source: .init(
+            devices: { connections.devices }, line: connections.line, watchedDeviceId: { [navigation] in navigation.watchedCallsId },
+            canText: { connections.textsState(of: $0)?.access == true },
+            onOpen: { [weak self] id in
+                self?.navigation.openCalls(of: id)
+                self?.showWindow()
+            }
+        ))
+        self.callPanel = callPanel
         Task { await discovery.run() }
         Task { await connections.run() }
         Task { await banners.run() }
+        Task { await callPanel.run() }
         Task {
             await downloads.run(from: DownloadSource(
                 sessions: { connections.openSessions },

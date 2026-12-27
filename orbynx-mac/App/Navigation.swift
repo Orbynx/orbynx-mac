@@ -15,6 +15,13 @@ final class Navigation {
     /// The device whose notifications the user is looking at.
     var watchedDeviceId: String? { isInFront && !isLinking && page == .notifications ? deviceId : nil }
 
+    /// The device whose calls the user is looking at.
+    var watchedCallsId: String? { isInFront && !isLinking && page == .calls ? deviceId : nil }
+
+    func openCalls(of deviceId: String) {
+        (self.deviceId, page, isLinking) = (deviceId, .calls, false)
+    }
+
     func openNotifications(of deviceId: String) {
         (self.deviceId, page, isLinking) = (deviceId, .notifications, false)
     }

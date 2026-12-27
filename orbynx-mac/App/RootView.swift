@@ -26,12 +26,14 @@ struct RootView: View {
                     },
                     photos: services.photos,
                     messages: services.messages,
+                    calls: services.calls,
                     downloads: services.downloads,
                     mirrors: services.mirrors,
                     phoneWindows: services.phoneWindows,
                     canMirror: { services.connections?.canMirror($0) ?? false },
                     control: services.controlAccess,
                     inbox: { services.connections?.inbox(of: $0) },
+                    line: { services.connections?.line(of: $0) },
                     onRemove: { try services.connections?.unlink($0) },
                     onExploreThemes: { showThemes = true }
                 ) {

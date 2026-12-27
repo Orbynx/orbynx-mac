@@ -19,6 +19,16 @@ struct NavigationTests {
         #expect(navigation.watchedDeviceId == nil)
     }
 
+    @Test func callsAreWatchedOnlyInFront() {
+        let navigation = Navigation()
+        navigation.openCalls(of: "phone")
+        #expect(navigation.watchedCallsId == nil)
+        navigation.isInFront = true
+        #expect(navigation.watchedCallsId == "phone" && navigation.watchedDeviceId == nil)
+        navigation.isLinking = true
+        #expect(navigation.watchedCallsId == nil)
+    }
+
     @Test func theMenuSaysWhatADeviceDoes() {
         var device = LinkedDevice(id: "p", name: "Pixel", model: "", platform: "", kind: .phone, fingerprint: "", pairedAt: .now, lastConnectedAt: nil)
         device.battery = .init(level: 82, state: .discharging)

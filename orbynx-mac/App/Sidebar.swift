@@ -17,6 +17,8 @@ struct Sidebar: View {
     var inbox: NotificationInbox?
     /// The screen of `device`.
     var mirror: ScreenMirror?
+    /// The calls of `device`.
+    var line: PhoneLine?
     @Binding var isOpen: Bool
     var onOpenDevices: () -> Void
     var onSelectDevice: (_ id: String) -> Void
@@ -54,7 +56,7 @@ struct Sidebar: View {
                             SidebarRow(
                                 title: item.title, symbol: item.symbol, isOpen: isOpen, isSelected: page == item,
                                 isPlanned: !item.isAvailable, inbox: item == .notifications ? inbox : nil,
-                                mirror: item == .mirroring ? mirror : nil
+                                mirror: item == .mirroring ? mirror : nil, line: item == .calls ? line : nil
                             ) { onSelectPage(item) }
                                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                         }
@@ -328,6 +330,8 @@ private struct SidebarRow: View {
     var inbox: NotificationInbox?
     /// Shows whether it is on.
     var mirror: ScreenMirror?
+    /// Shows whether there is a call.
+    var line: PhoneLine?
     let action: () -> Void
     @State private var hovering = false
 
@@ -343,6 +347,7 @@ private struct SidebarRow: View {
                         // The closed sidebar has no room for the number.
                         if let inbox { UnreadDot(inbox: inbox).opacity(isOpen || isSelected ? 0 : 1).offset(x: 1, y: -2) }
                         if let mirror { LiveDot(mirror: mirror).opacity(isOpen || isSelected ? 0 : 1).offset(x: 1, y: -2) }
+                        if let line { CallDot(line: line).opacity(isOpen || isSelected ? 0 : 1).offset(x: 1, y: -2) }
                     }
                     .padding(.leading, 16)
                 Group {
@@ -356,6 +361,7 @@ private struct SidebarRow: View {
                             .padding(.trailing, 14)
                     }
                     if let mirror { LiveDot(mirror: mirror, color: isSelected ? Theme.onAccent : nil).padding(.trailing, 18) }
+                    if let line { CallDot(line: line, color: isSelected ? Theme.onAccent : nil).padding(.trailing, 18) }
                     if let inbox {
                         NotificationCount(inbox: inbox, isSelected: isSelected)
                             .padding(.trailing, 14)
@@ -406,6 +412,16 @@ private struct LiveDot: View {
 
     var body: some View {
         if mirror.isLive { StatusDot(status: .connected, color: color ?? Theme.danger).transition(.opacity) }
+    }
+}
+
+/// The phone has a call now, also while another page is open.
+private struct CallDot: View {
+    let line: PhoneLine
+    var color: Color?
+
+    var body: some View {
+        if !line.calls.isEmpty { StatusDot(status: .connected, color: color ?? Theme.success).transition(.opacity) }
     }
 }
 

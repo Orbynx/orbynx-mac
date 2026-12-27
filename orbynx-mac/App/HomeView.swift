@@ -16,6 +16,8 @@ struct HomeView<LinkScreen: View>: View {
     let photos: PhotoSource
     /// The texts and contacts on the devices.
     let messages: MessageSource
+    /// The history of calls and the contacts on the devices.
+    let calls: CallSource
     let downloads: DownloadManager
     /// The screens of the devices.
     let mirrors: ScreenMirrors
@@ -24,6 +26,8 @@ struct HomeView<LinkScreen: View>: View {
     let control: (_ deviceId: String) -> ControlAccess
     /// The notifications of a device.
     let inbox: (_ deviceId: String) -> NotificationInbox?
+    /// The calls that a device has now.
+    let line: (_ deviceId: String) -> PhoneLine?
     /// Stops trusting a device.
     var onRemove: (_ deviceId: String) throws -> Void
     var onExploreThemes: () -> Void
@@ -33,6 +37,7 @@ struct HomeView<LinkScreen: View>: View {
     @State private var fileBrowsers = PerDevice<FileBrowser>()
     @State private var albumBrowsers = PerDevice<AlbumBrowser>()
     @State private var messageBrowsers = PerDevice<MessageBrowser>()
+    @State private var callBrowsers = PerDevice<CallBrowser>()
 
     private var device: LinkedDevice? { devices.first { $0.id == navigation.deviceId } }
     private var page: DevicePage { navigation.page }
@@ -56,7 +61,7 @@ struct HomeView<LinkScreen: View>: View {
 
                 Sidebar(
                     devices: devices, device: device, page: isLinking ? nil : page, inbox: device.flatMap { inbox($0.id) },
-                    mirror: device.map { mirrors.mirror(of: $0.id) }, isOpen: $isSidebarOpen,
+                    mirror: device.map { mirrors.mirror(of: $0.id) }, line: device.flatMap { line($0.id) }, isOpen: $isSidebarOpen,
                     onOpenDevices: { go { navigation.deviceId = nil } },
                     onSelectDevice: { id in go { navigation.deviceId = id } },
                     onSelectPage: { newPage in go { navigation.page = newPage } },
@@ -71,6 +76,7 @@ struct HomeView<LinkScreen: View>: View {
             fileBrowsers.keep(only: new)
             albumBrowsers.keep(only: new)
             messageBrowsers.keep(only: new)
+            callBrowsers.keep(only: new)
             downloads.keep(only: new)
             phoneWindows.keep(only: new)
             mirrors.keep(only: new)
@@ -113,6 +119,11 @@ struct HomeView<LinkScreen: View>: View {
                         )
                     } else if page == .notifications, let inbox = inbox(device.id) {
                         NotificationsView(device: device, inbox: inbox)
+                    } else if page == .calls, let line = line(device.id) {
+                        CallsView(
+                            device: device, browser: callBrowsers.model(for: device.id) { CallBrowser(deviceId: device.id, source: calls) },
+                            line: line, messages: messages
+                        )
                     } else {
                         PlannedPageView(page: page)
                     }
