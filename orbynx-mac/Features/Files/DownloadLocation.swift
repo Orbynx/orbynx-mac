@@ -21,8 +21,11 @@ final class DownloadLocation {
     var isDefault: Bool { folder.path == Self.defaultFolder.path }
 
     /// Such as `~/orbynx/downloads`.
-    var displayPath: String {
-        let home = Self.defaultFolder.deletingLastPathComponent().deletingLastPathComponent().path(percentEncoded: false)
+    var displayPath: String { Self.displayPath(of: folder) }
+
+    /// The path of any folder, short if it is in the user's home folder.
+    static func displayPath(of folder: URL) -> String {
+        let home = defaultFolder.deletingLastPathComponent().deletingLastPathComponent().path(percentEncoded: false)
         let path = folder.path(percentEncoded: false)
         let short = path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
         return short.count > 2 && short.hasSuffix("/") ? String(short.dropLast()) : short
