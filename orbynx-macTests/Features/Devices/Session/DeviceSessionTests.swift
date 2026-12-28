@@ -266,7 +266,7 @@ struct DeviceSessionTests {
             [.fileData(.init(id: 1, content: Data()))], [start, .fileData(.init(id: 1, content: Data()))],
             [part], [start, start], [start, part, part], [start, part, .fileEnd(.init(id: 1))], [.fileEnd(.init(id: 1))],
             [.fileStart(.init(id: 1, size: -1, modified: 5))], [.fileStart(.init(id: 1, size: 4, modified: -1))],
-            [.downloadFile(.init(id: 1, path: "", offset: 0))], [.cancelDownload(.init(id: 1))],
+            [.listFiles(.init(id: 1, path: "", page: .init(limit: 1))), .listFiles(.init())], [.stopMirror(.init())],
         ].enumerated() {
             phone.answerDownload = { _ in answers }
             let session = try await open(phone)

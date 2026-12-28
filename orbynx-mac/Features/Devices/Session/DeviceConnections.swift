@@ -61,6 +61,7 @@ final class DeviceConnections {
 
     @ObservationIgnored private let store: TrustedDeviceStore
     @ObservationIgnored private let thisMac: DeviceDescription
+    @ObservationIgnored private let sharing: MacSharing
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let endpoints: (LinkedDevice) -> Set<NWEndpoint>
     @ObservationIgnored private let connect: (_ publicKey: Data, NWEndpoint) async throws -> SecureChannel
@@ -76,18 +77,21 @@ final class DeviceConnections {
     }
 
     /// - Parameters:
+    ///   - sharing: what the phones get when they ask for something of this Mac.
     ///   - retryDelay: how long to wait after a phone could not be reached.
     ///   - endpoints: where the device might be. Observed by `run`.
     ///   - connect: runs the handshake with whoever holds the key at the endpoint.
     init(
         store: TrustedDeviceStore,
         thisMac: DeviceDescription,
+        sharing: MacSharing = .nothing,
         retryDelay: Duration = .seconds(20),
         endpoints: @escaping (LinkedDevice) -> Set<NWEndpoint>,
         connect: @escaping (_ publicKey: Data, NWEndpoint) async throws -> SecureChannel
     ) {
         self.store = store
         self.thisMac = thisMac
+        self.sharing = sharing
         self.retryDelay = retryDelay
         self.endpoints = endpoints
         self.connect = connect
@@ -390,7 +394,7 @@ final class DeviceConnections {
                 try? store.recordConnection(deviceId: id)
             }
         }
-        try await session.run { [weak self] report in
+        try await session.run(sharing: sharing) { [weak self] report in
             // Not if it was removed, or replaced by a new session, meanwhile.
             guard let self, sessions[id] === session, store.devices.contains(where: { $0.id == id }) else { return }
             switch report {

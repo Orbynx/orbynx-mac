@@ -36,8 +36,7 @@ final class DeviceSession {
     private let channel: SecureChannel
     /// One task sends, because Noise messages must leave in the order they
     /// were encrypted.
-    private let outbox: AsyncStream<PeerMessage.Content>
-    private let queue: AsyncStream<PeerMessage.Content>.Continuation
+    private let queue = Outbox()
 
     /// Who waits for the answer to each request for a page of something, by its id.
     private typealias Waiting<Item: Equatable & Sendable> = [Int32: CheckedContinuation<Result<Page<Item>, FileListError>, Never>]
@@ -101,7 +100,6 @@ final class DeviceSession {
     private init(channel: SecureChannel, phone: DeviceDetails) {
         self.channel = channel
         self.phone = phone
-        (outbox, queue) = AsyncStream.makeStream()
         transfers = FileTransfers { [queue] in queue.yield($0) }
         screen = ScreenStream { [queue] in queue.yield($0) }
     }
@@ -136,10 +134,12 @@ final class DeviceSession {
     /// - Parameters:
     ///   - pingInterval: shared contract, like `silence`.
     ///   - silence: how long the phone may say nothing.
+    ///   - sharing: what the phone gets when it asks for something of this Mac.
     ///   - onReport: called with everything the phone publishes.
     /// - Throws: why it ended. `Failure.notLinked` if the phone removed this Mac.
     func run(
-        pingInterval: Duration = .seconds(10), silence: Duration = .seconds(25), onReport: @escaping (Report) -> Void = { _ in }
+        pingInterval: Duration = .seconds(10), silence: Duration = .seconds(25), sharing: MacSharing = .nothing,
+        onReport: @escaping (Report) -> Void = { _ in }
     ) async throws {
         defer {
             channel.close()
@@ -156,10 +156,14 @@ final class DeviceSession {
             for id in pictures.keys { answerPicture(id, with: .failure(.disconnected)) }
         }
         self.onReport = onReport
+        let requests = PhoneRequests(sharing: sharing, outbox: queue)
         try await withThrowingTaskGroup(of: Void.self) { group in
             defer { group.cancelAll() }
-            group.addTask { [outbox, channel] in
-                for await message in outbox { try await channel.send(message) }
+            group.addTask { [queue, channel] in
+                for await item in queue.items {
+                    try await channel.send(item.message)
+                    item.onSent?()
+                }
                 // `unlink` was the last message. The phone hangs up when it
                 // has read it: closing first could destroy it on its way.
                 try await Task.sleep(for: .seconds(2))
@@ -170,6 +174,7 @@ final class DeviceSession {
                     queue.yield(.ping(.init()))
                 }
             }
+            group.addTask { await requests.run() }
             // Not on the main actor: a file comes in hundreds of messages each
             // second. While one is written to the disk, nothing more is read,
             // so the phone never sends faster than this Mac can save. The
@@ -177,7 +182,9 @@ final class DeviceSession {
             group.addTask { [channel, transfers, screen] in
                 while true {
                     let message = try await channel.receive(timeout: silence)
-                    if try !transfers.handle(message), try !screen.handle(message) { try await self.handle(message) }
+                    if try !transfers.handle(message), try !screen.handle(message), try !requests.handle(message) {
+                        try await self.handle(message)
+                    }
                 }
             }
             try await group.next()

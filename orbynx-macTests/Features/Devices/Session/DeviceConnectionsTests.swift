@@ -3,6 +3,7 @@ import Network
 import Observation
 import OrbynxNoise
 import OrbynxProtocol
+import SwiftProtobuf
 import Testing
 @testable import orbynx_mac
 
@@ -27,7 +28,7 @@ final class DeviceConnectionsTests {
         store = try TrustedDeviceStore(container: TrustedDeviceStore.makeContainer(inMemory: true), now: { clock.now() })
         let identity = try OrbynxNoise.DeviceIdentity.generate(config: defaultNoiseConfig())
         let connections = DeviceConnections(
-            store: store, thisMac: DeviceSessionTests.mac, retryDelay: .milliseconds(100),
+            store: store, thisMac: DeviceSessionTests.mac, sharing: Self.sharing, retryDelay: .milliseconds(100),
             endpoints: { bonjour.listed[$0.id] ?? [] }
         ) { publicKey, endpoint in
             tried.endpoints.append(endpoint)
@@ -38,6 +39,20 @@ final class DeviceConnectionsTests {
     }
 
     isolated deinit { running.cancel() }
+
+    /// A file of three bytes in a folder.
+    private static let sharing = MacSharing(
+        state: { .with { $0.sharesFiles = true } },
+        list: { .files(.init(id: $0.id, page: .init(items: [.init(name: "a.txt", kind: .file, modified: 1, size: 3)], total: 1))) },
+        read: { request, send in
+            for message in [
+                PeerMessage.Content.fileStart(.init(id: request.id, size: 3, modified: 1)),
+                .fileData(.init(id: request.id, content: Data([1, 2, 3]))), .fileEnd(.init(id: request.id))
+            ] {
+                guard await send(message) else { return }
+            }
+        }
+    )
 
     private func status(_ id: String = "phone-1") -> LinkedDevice.Status? {
         connections.devices.first { $0.id == id }?.status
@@ -59,6 +74,28 @@ final class DeviceConnectionsTests {
 
     /// Long enough for several attempts.
     private func waitForRetries() async throws { try await Task.sleep(for: .milliseconds(400)) }
+
+    // MARK: - What the phone asks for
+
+    @Test func aPhoneGetsTheStateAndFilesOfThisMac() async throws {
+        let phone = try await linkedPhone()
+        defer { phone.stop() }
+        phone.reports = [
+            .watchComputer(.init()), .listFiles(.init(id: 1, path: "Work", page: .init())), .downloadFile(.init(id: 2, path: "Work/a.txt", offset: 0))
+        ]
+        try await eventually("the file is there") { phone.received.contains(.fileEnd(.init(id: 2))) }
+        #expect(phone.received.contains(.computerState(.with { $0.sharesFiles = true })))
+        #expect(phone.received.contains { if case .files(let list) = $0 { list.id == 1 && list.items.map(\.name) == ["a.txt"] } else { false } })
+        #expect(phone.received.contains(.fileData(.init(id: 2, content: Data([1, 2, 3])))))
+        #expect(status() == .connected)
+    }
+
+    @Test func aPhoneThatBreaksTheContractIsCutOff() async throws {
+        let phone = try await linkedPhone()
+        defer { phone.stop() }
+        phone.reports = [.listFiles(.init())]
+        try await eventually("tried again") { phone.handshakes >= 2 }
+    }
 
     // MARK: - Connecting
 
@@ -327,7 +364,7 @@ final class DeviceConnectionsTests {
         connections.refresh("phone-1")
         #expect(connections.sharesClipboard("phone-1") == nil)
         let others = Subscribe.allTopics.filter { $0 != .clipboard }
-        try await eventually("asked for everything else") { phone.received.last == .subscribe(.init(topics: others)) && others.count == 7 }
+        try await eventually("asked for everything else") { phone.received.last == .subscribe(.init(topics: others)) && others.count == 8 }
 
         #expect(ended == 0)
         phone.session?.close()
