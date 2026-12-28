@@ -229,7 +229,7 @@ No architecture, language, library, or implementation strategy is mandatory unle
 
 Read this section before you change a module. Update it in the same change whenever a module gains, loses or changes a responsibility or a cross-platform contract.
 
-**Status (2026-12-27):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx runs on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and a page for each feature in the sidebar. The phone publishes both through the session. The Files page browses the phone's folders, selects files and folders, and downloads them. Its download manager can pause, resume, cancel and open them. The Photos page shows the albums of the phone, such as Recents, Camera, Favorites, Screenshots and one for each other folder, and the photos in them by month. It opens a photo and downloads them. The user says that photos work with a real phone. The albums were added after that, on the same day, and have not run on one yet. The Notifications page shows the phone's notifications live, and can reply, press their buttons, snooze and clear them: steps 1 to 7 of `docs/notifications-plan.md` are done, and step 8, a day with a real phone, was logged but is not finished: the plan lists what is open. New ones also come as macOS banners, with Reply and Clear. The Messages page shows the SMS of the phone by conversation, searches them, and can answer and write new ones to contacts or numbers. It was built on 2026-12-25. A screenshot from the user, with a real phone, shows the conversations with names, an open one, and a sent text. The rest has only unit tests. The Mirroring page shows the phone's screen live in a drawn phone, and starts and stops it. It was built on 2026-12-27. The user says that it works with a real phone. The phone can also be taken out of the page into a window of its own, which was added after that. The user says that this works too, without single results. Several displays and floating over full-screen apps were not checked. Since later that day, the Mac also controls the phone while it shows its screen: touch, scrolling, typing, Back, Home, Recents, notifications, and the volume and power buttons of the drawn phone. This ran on an emulator with both apps. The user says that it works with a real phone, also moving the phone's window only by its top, without single results. Speed, delay and single cases were only checked with an emulator, or not at all: §8 of the Android guide lists them. The Calls page shows the phone's calls that go on, its history and its contacts, and can answer, decline (also with a text), end and make calls. While it isn't open, a panel in the corner of the screen shows a call. People talk through the phone or its headset. It was built on 2026-12-27. The user has both apps on a real phone and has allowed calls there, but has not reported on single features, so rely only on the unit tests. Muting and choosing the microphone and speaker are built but don't work on that phone yet, and the user postponed them: `scripts/install.sh --call-audio` is refused by its ColorOS, as the Android guide says in §5. The Clipboard page shows whether text that is copied on the phone arrives on this Mac's clipboard, turns that on and off, and shows the last 20 texts, which can be copied again. It works only from the phone to the Mac. It was built on 2026-12-27. The user says that it works with a real phone, without single results. The history was added after that, and has only unit tests. The messages between the devices are Protocol Buffers since 2026-12-25. A real phone connected with them on 2026-12-26, and the user has not reported on the features since then. Orbynx goes on without its window, with an icon in the menu bar, until the user quits it. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
+**Status (2026-12-28):** a phone can be linked with this Mac end to end: QR code, Noise handshake, six digits confirmed on both, stored on both. The user confirmed it with a real phone. The Mac finds linked phones with Bonjour, connects to them by itself and keeps an encrypted session open while Orbynx runs on both. The window opens on the list of devices. Each device has a dashboard with its details, battery and screen time, and a page for each feature in the sidebar. The phone publishes both through the session. The Files page browses the phone's folders, selects files and folders, and downloads them. Its download manager can pause, resume, cancel and open them. The Photos page shows the albums of the phone, such as Recents, Camera, Favorites, Screenshots and one for each other folder, and the photos in them by month. It opens a photo and downloads them. The user says that photos work with a real phone. The albums were added after that, on the same day, and have not run on one yet. The Notifications page shows the phone's notifications live, and can reply, press their buttons, snooze and clear them: steps 1 to 7 of `docs/notifications-plan.md` are done, and step 8, a day with a real phone, was logged but is not finished: the plan lists what is open. New ones also come as macOS banners, with Reply and Clear. The Messages page shows the SMS of the phone by conversation, searches them, and can answer and write new ones to contacts or numbers. It was built on 2026-12-25. A screenshot from the user, with a real phone, shows the conversations with names, an open one, and a sent text. The rest has only unit tests. The Mirroring page shows the phone's screen live in a drawn phone, and starts and stops it. It was built on 2026-12-27. The user says that it works with a real phone. The phone can also be taken out of the page into a window of its own, which was added after that. The user says that this works too, without single results. Several displays and floating over full-screen apps were not checked. Since later that day, the Mac also controls the phone while it shows its screen: touch, scrolling, typing, Back, Home, Recents, notifications, and the volume and power buttons of the drawn phone. This ran on an emulator with both apps. The user says that it works with a real phone, also moving the phone's window only by its top, without single results. Speed, delay and single cases were only checked with an emulator, or not at all: §8 of the Android guide lists them. The Calls page shows the phone's calls that go on, its history and its contacts, and can answer, decline (also with a text), end and make calls. While it isn't open, a panel in the corner of the screen shows a call. People talk through the phone or its headset. It was built on 2026-12-27. The user has both apps on a real phone and has allowed calls there, but has not reported on single features, so rely only on the unit tests. Muting and choosing the microphone and speaker are built but don't work on that phone yet, and the user postponed them: `scripts/install.sh --call-audio` is refused by its ColorOS, as the Android guide says in §5. The Clipboard page shows whether text that is copied on the phone arrives on this Mac's clipboard, turns that on and off, and shows the last 20 texts, which can be copied again. It works only from the phone to the Mac. It was built on 2026-12-27. The user says that it works with a real phone, without single results. The history was added after that, and has only unit tests. Since 2026-12-28, it also works the other way round: a linked phone shows how this Mac is doing (battery, storage, memory, processor), and browses and downloads files from the folders that this Mac's user shares. The user chooses both on the Settings page (⌘,), which also has the download folder, the themes and what macOS allows. This ran with this app's code in a test and the phone app on an emulator, not yet with a real phone or in the running app. Nothing can be sent without the other device asking for it. The messages between the devices are Protocol Buffers since 2026-12-25. A real phone connected with them on 2026-12-26, and the user has not reported on the features since then. Orbynx goes on without its window, with an icon in the menu bar, until the user quits it. Steps 1 to 4 of `docs/reconnect-plan.md` are done. Step 5, trying it with a real phone, has started: the plan lists what works and what is left.
 
 `docs/orbynx-android-AGENTS.md` is a copy of `../orbynx-android/AGENTS.md`, which is the one to edit. Copy it here again after changing it.
 
@@ -242,7 +242,7 @@ orbynx-mac/
   Communication/       how devices talk, without UI: SecureChannel
     Messages/          what they say, one file per type of content
     Transport/         TCP, frames, addresses and the Bonjour names
-  Features/<Name>/     one folder per feature (Pairing, Devices, Dashboard, Files, Clipboard, Photos, Mirroring, Notifications, Messages, Calls, Appearance)
+  Features/<Name>/     one folder per feature (Pairing, Devices, Dashboard, Files, Clipboard, Photos, Mirroring, Notifications, Messages, Calls, Sharing, Settings, Appearance)
   Shared/              utilities that know nothing about devices (incl. UI theme)
 Info.plist             only NSBonjourServices; Xcode generates the rest from the build settings
 orbynx-macTests/       mirrors the source folders
@@ -252,7 +252,7 @@ scripts/run.sh         builds and launches the Debug app, then follows its log (
 scripts/install.sh     installs and opens both apps, or only one: the phone first, by cable or over wireless debugging, then this Mac (`--help`). `--call-audio` lets Orbynx handle the sound of calls
 ```
 
-- Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing, Dashboard, Files, Clipboard, Photos, Mirroring, Notifications, Messages and Calls may use Devices, but Devices uses none of them. Photos may use Files too, for downloads, and Calls may use Messages, for its lists, avatars and the dialog for a new text.
+- Dependencies go one way: App → Features → Communication → Security. Everything may use Shared, which uses none of them. Pairing, Dashboard, Files, Clipboard, Photos, Mirroring, Notifications, Messages and Calls may use Devices, but Devices uses none of them. Photos may use Files too, for downloads, and Calls may use Messages, for its lists, avatars and the dialog for a new text. Sharing (what phones get from this Mac) may use Devices too. Settings may use Sharing, Files and Appearance, and no feature uses Settings.
 - What a phone sends is a message, so its type is defined in `../orbynx-shared/proto`, and its checks go in `Communication/Messages`, not in the feature that shows it.
 - Generated types print everything in them. Never log one.
 - "Text" is an SMS in code, because "message" already means a `PeerMessage`.
@@ -311,6 +311,7 @@ Sessions after pairing are in Devices (`DeviceSession`). The trusted-device stor
 | `Messages/TextMessages.swift` | The requests for conversations, texts and contacts, their answers with validation, and sending a text. `SendTextRequest.number(from:)` is the rule for a phone number. |
 | `Messages/CallMessages.swift` | The calls that a phone has, their sound, the history, and the commands for them, with validation. |
 | `Messages/ClipboardMessages.swift` | The limits of a text that was copied on a phone, and its validation. |
+| `Messages/ComputerMessages.swift` | The state of this Mac: what of it is news for a phone that doesn't show it now. |
 | `Messages/MirrorMessages.swift` | The limits of the video of a phone's screen, and its validation. |
 | `Messages/ControlMessages.swift` | `ControlInput`: a touch, key or text for the phone, and the messages for it, which are always valid. |
 | `Transport/TCPConnection.swift` | One `NWConnection` carrying frames: `start`, `send`, `receive(timeout:)`, `close`. Inbound from `TCPListener`, or outbound with `init(host:port:)` or `init(to:)` for a Bonjour service. |
@@ -351,15 +352,15 @@ Contract Android must match (secure channel):
 | `14` | `subscribe` | Mac → phone | `Subscribe` |
 | `15` | `battery` | phone → Mac | `BatteryStatus` |
 | `16` | `screenTime` | phone → Mac | `ScreenTime` |
-| `17` | `listFiles` | Mac → phone | `FileListRequest` |
-| `18` | `files` | phone → Mac | `FileList` |
-| `19` | `filesFailed` | phone → Mac | `FileListFailure` |
-| `1A` | `downloadFile` | Mac → phone | `FileDownloadRequest` |
-| `1B` | `fileStart` | phone → Mac | `FileStart` |
-| `1C` | `fileData` | phone → Mac | `FileData` |
-| `1D` | `fileEnd` | phone → Mac | `FileEnd` |
-| `1E` | `downloadFailed` | phone → Mac | `FileDownloadFailure` |
-| `1F` | `cancelDownload` | Mac → phone | `CancelDownload` |
+| `17` | `listFiles` | both | `FileListRequest` |
+| `18` | `files` | both | `FileList` |
+| `19` | `filesFailed` | both | `FileListFailure` |
+| `1A` | `downloadFile` | both | `FileDownloadRequest` |
+| `1B` | `fileStart` | both | `FileStart` |
+| `1C` | `fileData` | both | `FileData` |
+| `1D` | `fileEnd` | both | `FileEnd` |
+| `1E` | `downloadFailed` | both | `FileDownloadFailure` |
+| `1F` | `cancelDownload` | both | `CancelDownload` |
 | `20` | `notificationSync` | phone → Mac | `NotificationSync` |
 | `21` | `notificationPosted` | phone → Mac | `PhoneNotification` |
 | `22` | `notificationsRemoved` | phone → Mac | `NotificationsRemoved` |
@@ -405,6 +406,8 @@ Contract Android must match (secure channel):
 | `4A` | `callResult` | phone → Mac | `CallResult` |
 | `4B` | `clipboardState` | phone → Mac | `ClipboardState` |
 | `4C` | `clipboardText` | phone → Mac | `ClipboardText` |
+| `4D` | `watchComputer` | phone → Mac | `WatchComputer` |
+| `4E` | `computerState` | Mac → phone | `ComputerState` |
 
 - A missing field reads as 0, `""`, `false` or unspecified, never as an error. So every `isValid` refuses those that have no meaning, such as a device without its kind, and the phone refuses a request for a page without `page`.
 - `subscribe`: the phone sends the current value of each topic at once, and again whenever it changes. A new `subscribe` replaces the last one, so sending it again refreshes. Unknown topics are ignored. The phone publishes nothing before it.
@@ -485,7 +488,14 @@ Contract Android must match (secure channel):
   - `seconds` is how long ago it was copied, because the clocks of both devices differ.
   - `text` has 1 to 65,000 bytes and is not blank. A longer one comes empty with `too_long`.
   - The phone leaves out blank text, everything that isn't text or a web link, and what an app marked as sensitive.
-- `01` to `06` are for pairing, `10` to `4C` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
+- Computer: the phone's user sees how this Mac is doing, and gets files from it.
+  - It comes with the topic `computer`. The phone sends `watchComputer` at once, and again when its user opens or leaves a page that shows this Mac (`live`). A new one replaces the last one. An older phone app ignores the topic, and then this Mac sends nothing.
+  - The Mac answers with `computerState`, and sends another when it changed: at most every 3 seconds while `live`, and otherwise only if the battery or what is shared changed.
+  - If the Mac's user doesn't share it, `access` is false, and everything but `shares_files` is missing. `shares_files` says whether any folder is shared.
+  - `storage_free` and `memory_used` are at most the size. All sizes are bytes, and 0 if they are unknown. `processor_load` is 0 to 100, and missing if it's unknown. `battery` follows its own rules, and is missing for a Mac without one. `processor` and `product` have at most 100 characters and no control characters.
+  - After the first `computerState`, the phone may send `listFiles`, `downloadFile` and `cancelDownload`. The rules under "Files" and "Downloads" then hold with the roles changed, with these differences: the top has the shared folders, each with a name of its own. `noAccess` means that no folder is shared, and `notFound` also that this one no longer is. The Mac ignores `urgent`.
+  - Each device counts the ids of its own requests, so the same id can be open in both directions.
+- `01` to `06` are for pairing, `10` to `4E` for a session with a linked device. Each group is refused in the other place. This Mac opens the session and the phone answers: `docs/reconnect-plan.md` shows the order.
 - Unknown fields inside a message are ignored, and an unknown reason of `pairReject` reads as `refused`. A malformed `PeerMessage`, or one without a field that the receiver knows, closes the connection.
 - `protoc` makes the vectors (`../orbynx-shared/vectors`), so that neither app checks itself. Both have a copy: `PeerMessageVectors`.
 
@@ -601,6 +611,8 @@ Not implemented yet:
 | `Session/DeviceDiscovery.swift` | Finds where linked phones are with Bonjour (`@Observable`, MainActor): `endpoints(of:)`. |
 | `Session/DeviceSession.swift` | One open, encrypted session with a linked phone: `open`, `run`, `subscribe`, `files`, `albums`, `photos`, `thumbnail`, `conversations`, `texts`, `contacts`, `markRead`, `send`, `download`, `perform`, `picture`, `mirror`, `control`, `calls`, `placeCall`, `control(call:)`, `setCallMuted`, `useCallDevice`, `unlink`. Hands every validated `Report` to `run`'s `onReport`. |
 | `Session/FileListError.swift` | Why a folder could not be listed. |
+| `Session/Outbox.swift` | What waits to be sent in one session, in its order. |
+| `Session/PhoneRequests.swift` | Answers what a phone asks this Mac for in one session: its state, folders and files. `MacSharing` is what it may have, which `AppServices` fills from Sharing. |
 | `Session/FileTransfers.swift` | The files on their way in one session, and `FileReceiver`, which takes their content. Checks that each gets exactly the announced bytes. |
 | `Session/FileTransferError.swift` | Why a file could not be downloaded. |
 | `Session/ScreenStream.swift` | The screen that a phone shows in one session, and `ScreenReceiver`, which takes its frames. Puts large frames together, checks their order and answers each. |
@@ -651,6 +663,12 @@ Report invariants:
 File request invariants:
 - Each request ends: with its answer, after 15 s, or with the session. An answer that nobody waits for is ignored.
 - An answer outside the contract ends the session, like a report.
+
+Phone request invariants:
+- They are answered off the main actor, one folder and one file at a time, so that a slow disk never holds up the heartbeat.
+- At most 4 parts of a file wait to be sent, whatever the speed of the network. Otherwise a slow one would fill the memory.
+- A phone with 16 open files that asks for one more, or uses an id twice, ends the session. A cancelled file stops between two parts.
+- This Mac's state is only read while a phone wants it.
 
 Thumbnail invariants:
 - At most 8 are open at the phone, the others wait here. One that is cancelled while it waits is never asked for, so fast scrolling costs nothing. One that was asked for counts until the phone answers.
@@ -741,6 +759,34 @@ Download invariants:
 
 Not implemented yet:
 - Sending files to the phone.
+
+### Sharing (`orbynx-mac/Features/Sharing/`)
+
+| File | Responsibility |
+|---|---|
+| `SharedFolders.swift` | What the user shares with their phones: folders, and whether the state of this Mac (`@Observable`, MainActor). Saved in user defaults (`orbynx.shared-folders` as bookmarks, `orbynx.shares-status`). `AppServices` owns the only one. |
+| `MacFiles.swift` | Lists the shared folders in pages and reads files from them. Like `PhoneFiles` in the Android app. |
+| `MacStatus.swift` | Battery, storage, memory, processor and names of this Mac, from the system. |
+
+Invariants:
+- No folder is shared until the user picks it. All linked phones see the same ones.
+- Paths come from the network. The real path of a file must be in the shared folder, so links that lead out are refused, and so is `..`. Hidden files are left out and refused, also when a phone asks for one by name: they hold keys and passwords.
+- It only reads: the bookmarks are read-only.
+- What changes in the settings holds at once, also for a download that is on its way.
+- If a file changed while it was sent, the last message is `changed`, never `fileEnd`.
+- Never log names, paths or the state.
+
+Not implemented yet:
+- Sharing a folder with only one phone, and phones that send files to this Mac.
+
+### Settings (`orbynx-mac/Features/Settings/`)
+
+| File | Responsibility |
+|---|---|
+| `SettingsView.swift` | The Settings page (⌘,): what phones get from this Mac, the download folder, the theme, what macOS allows, and the version. |
+| `SettingsParts.swift` | The groups and rows it is made of. |
+
+Settings for all devices go here. What is about one phone stays on its own page, such as the switch for its clipboard.
 
 ### Photos (`orbynx-mac/Features/Photos/`)
 
@@ -934,12 +980,12 @@ Not implemented yet:
 | File | Responsibility |
 |---|---|
 | `../MyApp.swift` | The scenes: the only window (`MainWindow`) and the menu bar icon. `AppDelegate` starts the services at launch, keeps the app going without a window, and opens it again from the Dock. |
-| `AppServices.swift` | Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery`, `DeviceConnections`, `DownloadManager`, `ScreenMirrors`, `PhoneWindows`, `CallPanel`, `BannerCenter`, `ClipboardSync` and `Navigation` (`@Observable`, MainActor). All but the listener run from launch until the app quits. |
-| `Navigation.swift` | Which device and page the window shows, and whether it is in front. It outlives the window. |
+| `AppServices.swift` | Owns the single `PairingService`, `PairingListener`, `DeviceDiscovery`, `DeviceConnections`, `DownloadManager`, `ScreenMirrors`, `PhoneWindows`, `CallPanel`, `BannerCenter`, `ClipboardSync`, `SharedFolders` and `Navigation` (`@Observable`, MainActor). All but the listener run from launch until the app quits. |
+| `Navigation.swift` | Which device and page the window shows, or the settings, and whether it is in front. It outlives the window. |
 | `RootView.swift` | The content of the window: splash, then `HomeView`. |
-| `MenuBarView.swift` | The menu behind the icon in the menu bar: each device with its status, battery and number of notifications, Open Orbynx, Quit. Also `MenuBarIcon`. |
-| `HomeView.swift` | The sidebar, and next to it the list of devices, a page of one device, or Link New Device. Takes plain values, so it can be previewed and tested without services. Remembers the open sidebar in user defaults (`orbynx.sidebar-open`). |
-| `Sidebar.swift` | The logo (opens and closes the sidebar, ⌃⌘S), Devices (⌘0), the device being shown with its battery and the list of others, its pages (⌘1 to ⌘8), the number of notifications and Themes (⇧⌘T). Closed, it is a rail of icons, and the logo turns into the open icon while the pointer is over it. |
+| `MenuBarView.swift` | The menu behind the icon in the menu bar: each device with its status, battery and number of notifications, Open Orbynx, Settings, Quit. Also `MenuBarIcon`. |
+| `HomeView.swift` | The sidebar, and next to it the list of devices, a page of one device, the settings, or Link New Device. Takes plain values, so it can be previewed and tested without services. Remembers the open sidebar in user defaults (`orbynx.sidebar-open`). |
+| `Sidebar.swift` | The logo (opens and closes the sidebar, ⌃⌘S), Devices (⌘0), the device being shown with its battery and the list of others, its pages (⌘1 to ⌘8), the number of notifications and Settings (⌘,). Themes (⇧⌘T) are opened from there or the menu. Closed, it is a rail of icons, and the logo turns into the open icon while the pointer is over it. |
 | `DevicePage.swift` | The pages of one device. A new feature gets its own `Features/<Name>/` folder and is shown by `HomeView`. |
 | `SplashView.swift` | The launch animation (shortened when Reduce Motion is on). |
 
@@ -1032,3 +1078,7 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-27: The Mac keeps the last 20 copied texts of each phone, in memory only.** The user asked for a history of the last ones and left the number open. *Rationale:* 20 can be looked through without a search, and take at most 1.3 MB. They are not saved, because copied text can be a password or a code that no app marked as sensitive.
 - **2026-12-27: On the phone, the clipboard has an accessibility service of its own.** *Rationale:* Android tells no app in the background that something was copied, and lets it read nothing. The service hears of taps such as Copy and of dialogs that close, and takes the focus for a moment to read. The one for controlling the phone still gets no events.
 - **2026-12-27: A mirrored phone can leave the main window.** Asked for by the user, to use it next to other apps. *Rationale:* it is an `NSPanel` and not a SwiftUI scene, because only that stays in front without taking the keyboard, and has no shape but the phone's.
+- **2026-12-28: A phone gets files only from folders that this Mac's user picked.** *Rationale:* the sandbox allows nothing else, and a lost phone must not open the whole Mac. The messages are the ones for the phone's files, so both apps have the same rules in both directions.
+- **2026-12-28: Phones see this Mac's battery, storage and load unless the user turns it off.** *Rationale:* both users approved the link, and nothing in it is personal. Folders are off until one is picked.
+- **2026-12-28: The Mac has a Settings page in its window**, not a window of its own. Asked for by the user, with a button in the sidebar. Themes moved there. *Rationale:* there is only one main window.
+- **2026-12-28: The Mac's own screen time is not shown on the phone.** *Rationale:* macOS gives it to no app.
