@@ -13,6 +13,7 @@ struct Sidebar: View {
     let device: LinkedDevice?
     /// `nil` while something else is shown.
     let page: DevicePage?
+    var showsSettings = false
     /// The notifications of `device`.
     var inbox: NotificationInbox?
     /// The screen of `device`.
@@ -24,7 +25,7 @@ struct Sidebar: View {
     var onSelectDevice: (_ id: String) -> Void
     var onSelectPage: (DevicePage) -> Void
     var onLinkNewDevice: () -> Void
-    var onExploreThemes: () -> Void
+    var onOpenSettings: () -> Void
 
     @State private var showsDevices = false
     @State private var hovering = false
@@ -40,7 +41,7 @@ struct Sidebar: View {
             LogoButton(isOpen: isOpen, isSidebarHovered: hovering, action: toggle)
                 .padding(.bottom, 16)
 
-            SidebarRow(title: "Devices", symbol: "square.stack", isOpen: isOpen, isSelected: device == nil, action: onOpenDevices)
+            SidebarRow(title: "Devices", symbol: "square.stack", isOpen: isOpen, isSelected: device == nil && !showsSettings, action: onOpenDevices)
                 .keyboardShortcut("0", modifiers: .command)
 
             if let device {
@@ -72,8 +73,8 @@ struct Sidebar: View {
                 Spacer(minLength: 0)
             }
 
-            SidebarRow(title: "Themes", symbol: "paintpalette", isOpen: isOpen, action: onExploreThemes)
-                .keyboardShortcut("t", modifiers: [.command, .shift])
+            // Its shortcut, ⌘, is in the app's menu, where it works without a window too.
+            SidebarRow(title: "Settings", symbol: "gearshape", isOpen: isOpen, isSelected: showsSettings, action: onOpenSettings)
                 .padding(.top, 6)
         }
         .padding(.horizontal, Self.margin)

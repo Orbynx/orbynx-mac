@@ -2,8 +2,8 @@ import OrbynxProtocol
 import SwiftUI
 
 /// The window after the launch animation: the sidebar, and next to it the list
-/// of devices, a page of one device, or the link-a-device screen.
-struct HomeView<LinkScreen: View>: View {
+/// of devices, a page of one device, the settings, or the link-a-device screen.
+struct HomeView<LinkScreen: View, SettingsScreen: View>: View {
     let devices: [LinkedDevice]
     var storageError: String?
     /// macOS does not let the app look for devices.
@@ -34,8 +34,8 @@ struct HomeView<LinkScreen: View>: View {
     let line: (_ deviceId: String) -> PhoneLine?
     /// Stops trusting a device.
     var onRemove: (_ deviceId: String) throws -> Void
-    var onExploreThemes: () -> Void
     @ViewBuilder var linkScreen: LinkScreen
+    @ViewBuilder var settingsScreen: SettingsScreen
 
     @AppStorage("orbynx.sidebar-open") private var isSidebarOpen = true
     @State private var fileBrowsers = PerDevice<FileBrowser>()
@@ -64,13 +64,13 @@ struct HomeView<LinkScreen: View>: View {
                     .offset(x: Sidebar.closedWidth + (isSidebarOpen ? Self.sidebarGrowth / 2 : 0))
 
                 Sidebar(
-                    devices: devices, device: device, page: isLinking ? nil : page, inbox: device.flatMap { inbox($0.id) },
+                    devices: devices, device: device, page: isLinking || navigation.showsSettings ? nil : page, showsSettings: navigation.showsSettings, inbox: device.flatMap { inbox($0.id) },
                     mirror: device.map { mirrors.mirror(of: $0.id) }, line: device.flatMap { line($0.id) }, isOpen: $isSidebarOpen,
                     onOpenDevices: { go { navigation.deviceId = nil } },
                     onSelectDevice: { id in go { navigation.deviceId = id } },
                     onSelectPage: { newPage in go { navigation.page = newPage } },
                     onLinkNewDevice: { setLinking(true) },
-                    onExploreThemes: onExploreThemes
+                    onOpenSettings: { withAnimation(Self.pageAnimation) { navigation.openSettings() } }
                 )
             }
         }
@@ -86,6 +86,7 @@ struct HomeView<LinkScreen: View>: View {
             mirrors.keep(only: new)
             clipboard.keep(only: new)
             guard isLinking, let added = new.first(where: { !old.contains($0) }) else { return }
+            navigation.showsSettings = false
             navigation.deviceId = added
             navigation.page = .dashboard
         }
@@ -96,6 +97,9 @@ struct HomeView<LinkScreen: View>: View {
             if isLinking {
                 linkScreen
                     .transition(.opacity.combined(with: .offset(x: 40)))
+            } else if navigation.showsSettings {
+                settingsScreen
+                    .transition(.opacity)
             } else if let device {
                 Group {
                     if page == .dashboard {
@@ -160,11 +164,11 @@ struct HomeView<LinkScreen: View>: View {
 
     private static var pageAnimation: Animation { .smooth(duration: 0.35) }
 
-    /// Shows something else than the link screen.
+    /// Shows something else than the link screen and the settings.
     private func go(_ change: () -> Void) {
         withAnimation(Self.pageAnimation) {
             change()
-            navigation.isLinking = false
+            (navigation.isLinking, navigation.showsSettings) = (false, false)
         }
     }
 

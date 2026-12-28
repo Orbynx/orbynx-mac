@@ -9,24 +9,29 @@ final class Navigation {
     var page = DevicePage.dashboard
     /// Whether the Link New Device screen is open.
     var isLinking = false
+    /// Whether the settings are open. The device behind them stays the same.
+    var showsSettings = false
+    /// Whether the gallery of themes is open, over the window.
+    var showsThemes = false
     /// The window is in front of all others.
     var isInFront = false
 
     /// The device whose notifications the user is looking at.
-    var watchedDeviceId: String? { isInFront && !isLinking && page == .notifications ? deviceId : nil }
+    var watchedDeviceId: String? { isInFront && !isLinking && !showsSettings && page == .notifications ? deviceId : nil }
 
     /// The device whose calls the user is looking at.
-    var watchedCallsId: String? { isInFront && !isLinking && page == .calls ? deviceId : nil }
+    var watchedCallsId: String? { isInFront && !isLinking && !showsSettings && page == .calls ? deviceId : nil }
 
-    func openCalls(of deviceId: String) {
-        (self.deviceId, page, isLinking) = (deviceId, .calls, false)
-    }
+    func openCalls(of deviceId: String) { open(.calls, of: deviceId) }
 
-    func openNotifications(of deviceId: String) {
-        (self.deviceId, page, isLinking) = (deviceId, .notifications, false)
-    }
+    func openNotifications(of deviceId: String) { open(.notifications, of: deviceId) }
 
-    func openMirroring(of deviceId: String) {
-        (self.deviceId, page, isLinking) = (deviceId, .mirroring, false)
+    func openMirroring(of deviceId: String) { open(.mirroring, of: deviceId) }
+
+    /// Ends linking a device, as every other page does.
+    func openSettings() { (showsSettings, isLinking) = (true, false) }
+
+    private func open(_ page: DevicePage, of deviceId: String) {
+        (self.deviceId, self.page, isLinking, showsSettings) = (deviceId, page, false, false)
     }
 }

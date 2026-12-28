@@ -20,6 +20,8 @@ final class AppServices {
     /// Keeps its list while a phone is away.
     let downloads = DownloadManager()
     let navigation = Navigation()
+    /// What this Mac's user lets the phones see and download.
+    let sharedFolders = SharedFolders()
     /// What is copied on the connected devices.
     let clipboard = ClipboardSync()
     /// The screens of the connected devices.
@@ -137,7 +139,7 @@ final class AppServices {
             pairing = service
             let discovery = DeviceDiscovery(store: store)
             self.discovery = discovery
-            let connections = DeviceConnections(store: store, thisMac: thisMac, endpoints: discovery.endpoints) { publicKey, endpoint in
+            let connections = DeviceConnections(store: store, thisMac: thisMac, sharing: .chosen(in: sharedFolders), endpoints: discovery.endpoints) { publicKey, endpoint in
                 try await .initiate(on: TCPConnection(to: endpoint), identity: noiseIdentity, remotePublicKey: publicKey)
             }
             self.connections = connections

@@ -22,6 +22,10 @@ struct MenuBarView: View {
         }
         Divider()
         Button("Open Orbynx") { services.showWindow() }
+        Button("Settings…") {
+            services.navigation.openSettings()
+            services.showWindow()
+        }
         Button("Quit Orbynx") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 

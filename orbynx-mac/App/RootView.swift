@@ -2,8 +2,7 @@ import SwiftUI
 
 /// The content of the app's single window: launch animation, then `HomeView`.
 struct RootView: View {
-    @Bindable var services: AppServices
-    @State private var showThemes = false
+    let services: AppServices
     /// The window is in front.
     @Environment(\.appearsActive) private var appearsActive
 
@@ -37,8 +36,7 @@ struct RootView: View {
                     onTurnClipboard: services.turnClipboard,
                     inbox: { services.connections?.inbox(of: $0) },
                     line: { services.connections?.line(of: $0) },
-                    onRemove: { try services.connections?.unlink($0) },
-                    onExploreThemes: { showThemes = true }
+                    onRemove: { try services.connections?.unlink($0) }
                 ) {
                     if let pairing = services.pairing, let pairingListener = services.pairingListener {
                         LinkDeviceView(service: pairing, listener: pairingListener) {
@@ -47,6 +45,8 @@ struct RootView: View {
                     } else {
                         NoDevicesView(storageError: services.storageError) {}
                     }
+                } settingsScreen: {
+                    SettingsView(sharing: services.sharedFolders, isNetworkBlocked: services.isNetworkBlocked) { navigation.showsThemes = true }
                 }
                 .transition(.opacity)
             }
@@ -61,8 +61,8 @@ struct RootView: View {
         }
         .frame(minWidth: 960, minHeight: 640)
         .preferredColorScheme(Theme.isDark ? .dark : .light)
-        .sheet(isPresented: $showThemes) {
-            ThemeGalleryView(store: ThemeStore.shared) { showThemes = false }
+        .sheet(isPresented: Binding { navigation.showsThemes } set: { navigation.showsThemes = $0 }) {
+            ThemeGalleryView(store: ThemeStore.shared) { navigation.showsThemes = false }
         }
         .onChange(of: appearsActive, initial: true) { navigation.isInFront = appearsActive }
         .onDisappear { services.windowClosed() }

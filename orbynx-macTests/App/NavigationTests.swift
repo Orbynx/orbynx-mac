@@ -29,6 +29,19 @@ struct NavigationTests {
         #expect(navigation.watchedCallsId == nil)
     }
 
+    @Test func theSettingsAreOnTopOfAPage() {
+        let navigation = Navigation()
+        navigation.isInFront = true
+        navigation.openNotifications(of: "phone")
+        navigation.isLinking = true
+        navigation.openSettings()
+        #expect(navigation.showsSettings && !navigation.isLinking)
+        #expect(navigation.watchedDeviceId == nil && navigation.watchedCallsId == nil)
+        #expect(navigation.deviceId == "phone", "the user can go back to it")
+        navigation.openCalls(of: "phone")
+        #expect(!navigation.showsSettings && navigation.watchedCallsId == "phone")
+    }
+
     @Test func theMenuSaysWhatADeviceDoes() {
         var device = LinkedDevice(id: "p", name: "Pixel", model: "", platform: "", kind: .phone, fingerprint: "", pairedAt: .now, lastConnectedAt: nil)
         device.battery = .init(level: 82, state: .discharging)

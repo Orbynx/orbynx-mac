@@ -11,6 +11,20 @@ import SwiftUI
         .defaultSize(width: 1180, height: 800)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    delegate.services.navigation.openSettings()
+                    delegate.services.showWindow()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                Button("Themes…") {
+                    delegate.services.navigation.showsThemes = true
+                    delegate.services.showWindow()
+                }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+            }
+        }
 
         MenuBarExtra(isInserted: .constant(!AppDelegate.isTesting)) {
             MenuBarView(services: delegate.services)
