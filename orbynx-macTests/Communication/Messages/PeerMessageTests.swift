@@ -1,5 +1,6 @@
 import Foundation
 import OrbynxProtocol
+import SwiftProtobuf
 import Testing
 @testable import orbynx_mac
 
@@ -180,6 +181,17 @@ struct PeerMessageTests {
         "clipboard_state_no_access": .clipboardState(.init(access: false)),
         "clipboard_text": .clipboardText(.init(id: 1_798_100_000_123, text: "Hé 👩‍💻\n\thttps://example.com/?q=1&b=ü", seconds: 2)),
         "clipboard_text_too_long": .clipboardText(.init(id: 1_798_100_000_456, text: "", tooLong: true)),
+        "watch_computer": .watchComputer(.init()),
+        "watch_computer_live": .watchComputer(.with { $0.live = true }),
+        "computer_state": .computerState(.with {
+            ($0.access, $0.sharesFiles, $0.battery) = (true, true, .init(level: 82, state: .charging, source: .ac))
+            ($0.storageSize, $0.storageFree) = (994_662_584_320, 412_316_860_416)
+            ($0.memorySize, $0.memoryUsed) = (38_654_705_664, 21_474_836_480)
+            ($0.processorLoad, $0.uptime) = (0, 356_400)
+            ($0.processor, $0.product) = ("Apple M4 Pro", "MacBook Pro (14-inch, 2024)")
+        }),
+        "computer_state_no_battery": .computerState(.with { ($0.access, $0.storageSize, $0.memorySize, $0.processorLoad) = (true, 1000, 2000, 100) }),
+        "computer_state_no_access": .computerState(.with { $0.sharesFiles = true }),
     ]
 
     nonisolated static let screen: MirrorVideo = {
@@ -263,7 +275,7 @@ struct PeerMessageTests {
     @Test func everyVectorHasAMessage() {
         #expect(Self.vectors.map(\.name).sorted() == Self.messages.keys.sorted())
         // One for each field of the message, so none is forgotten.
-        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 67)
+        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 69)
     }
 
     @Test(arguments: vectors)

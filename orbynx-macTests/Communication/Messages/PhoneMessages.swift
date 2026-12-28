@@ -11,13 +11,6 @@ nonisolated extension PairRequest {
     }
 }
 
-nonisolated extension BatteryStatus {
-    init(level: Int32, state: State, source: Source = .unspecified) {
-        self.init()
-        (self.level, self.state, self.source) = (level, state, source)
-    }
-}
-
 nonisolated extension ScreenTime {
     init(access: Bool, days: [Day]) {
         self.init()
@@ -36,49 +29,6 @@ nonisolated extension ScreenTime.App {
     init(id: String, name: String, seconds: Int32) {
         self.init()
         (self.id, self.name, self.seconds) = (id, name, seconds)
-    }
-}
-
-nonisolated extension FileList {
-    init(id: Int32, page: Page<FileEntry>) {
-        self.init()
-        (self.id, items, total) = (id, page.items, Int32(page.total))
-        if let cursor = page.next { next = cursor }
-    }
-}
-
-nonisolated extension FileListFailure {
-    init(id: Int32, reason: Reason) {
-        self.init()
-        (self.id, self.reason) = (id, reason)
-    }
-}
-
-nonisolated extension FileStart {
-    init(id: Int32, size: Int64, modified: Int64) {
-        self.init()
-        (self.id, self.size, self.modified) = (id, size, modified)
-    }
-}
-
-nonisolated extension FileData {
-    init(id: Int32, content: Data) {
-        self.init()
-        (self.id, self.content) = (id, content)
-    }
-}
-
-nonisolated extension FileEnd {
-    init(id: Int32) {
-        self.init()
-        self.id = id
-    }
-}
-
-nonisolated extension FileDownloadFailure {
-    init(id: Int32, reason: Reason) {
-        self.init()
-        (self.id, self.reason) = (id, reason)
     }
 }
 

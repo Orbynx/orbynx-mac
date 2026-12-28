@@ -15,13 +15,19 @@ nonisolated extension FileList {
 }
 
 nonisolated extension FileDownloadRequest {
-    /// How many the phone accepts at once.
+    /// How many a device accepts at once.
     static let maxOpen = 16
 
     init(id: Int32, path: String, offset: Int64, urgent: Bool = false) {
         self.init()
         (self.id, self.path, self.offset, self.urgent) = (id, path, offset, urgent)
     }
+}
+
+nonisolated extension FileData {
+    /// How much this Mac sends at once. A message has room for 65,500 bytes, but
+    /// whole disk blocks are read faster.
+    static let chunkLength = 61_440
 }
 
 nonisolated extension CancelDownload {
@@ -31,7 +37,52 @@ nonisolated extension CancelDownload {
     }
 }
 
-/// What is known about one file or folder of a phone, without its content.
+// The answers. Either device can ask the other for its files.
+
+nonisolated extension FileList {
+    init(id: Int32, page: Page<FileEntry>) {
+        self.init()
+        (self.id, items, total) = (id, page.items, Int32(clamping: page.total))
+        if let cursor = page.next { next = cursor }
+    }
+}
+
+nonisolated extension FileListFailure {
+    init(id: Int32, reason: Reason) {
+        self.init()
+        (self.id, self.reason) = (id, reason)
+    }
+}
+
+nonisolated extension FileStart {
+    init(id: Int32, size: Int64, modified: Int64) {
+        self.init()
+        (self.id, self.size, self.modified) = (id, size, modified)
+    }
+}
+
+nonisolated extension FileData {
+    init(id: Int32, content: Data) {
+        self.init()
+        (self.id, self.content) = (id, content)
+    }
+}
+
+nonisolated extension FileEnd {
+    init(id: Int32) {
+        self.init()
+        self.id = id
+    }
+}
+
+nonisolated extension FileDownloadFailure {
+    init(id: Int32, reason: Reason) {
+        self.init()
+        (self.id, self.reason) = (id, reason)
+    }
+}
+
+/// What is known about one file or folder of a device, without its content.
 /// Private to its user: never log or store it.
 nonisolated extension FileEntry {
     init(name: String, kind: Kind, modified: Int64, size: Int64? = nil, type: String? = nil, items: Int32? = nil) {
