@@ -68,6 +68,17 @@ final class AppServices {
 
     func openBox() { boxPanel.open(under: iconFrame()) }
 
+    /// Puts files in the send box and shows it.
+    func collect(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        Task {
+            await box.add(urls)
+            // If these files started Orbynx, its icon isn't in the menu bar yet.
+            for _ in 0..<10 where iconFrame() == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            openBox()
+        }
+    }
+
     /// Stops trusting a device, and sending it files.
     func unlink(_ id: String) throws {
         try connections?.unlink(id)

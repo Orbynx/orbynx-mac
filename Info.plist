@@ -8,5 +8,24 @@
 	<array>
 		<string>_orbynx._tcp</string>
 	</array>
+	<!-- Every file and folder. The Share extension is sandboxed, and macOS lets it open
+	     files only in an app that says it takes them. Rank None: Orbynx is not offered
+	     under Open With, and never becomes the default app for anything. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>File to send</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>None</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.data</string>
+				<string>public.directory</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

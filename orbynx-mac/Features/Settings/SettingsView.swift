@@ -115,7 +115,7 @@ struct SettingsView: View {
     }
 
     private var permissionsSection: some View {
-        SettingsSection(title: "Permissions", footer: "macOS asks for these once. After that, you can change them in the System Settings.") {
+        SettingsSection(title: "Permissions", footer: "macOS asks for the network and notifications once. After that, you can change everything here in the System Settings.") {
             SettingsRow(
                 symbol: isNetworkBlocked ? "wifi.exclamationmark" : "wifi", color: isNetworkBlocked ? Theme.warning : Theme.primary,
                 title: "Local network", detail: isNetworkBlocked ? "Off. Orbynx can't find your phones without it." : "Finds and reaches your phones, without the internet"
@@ -126,6 +126,10 @@ struct SettingsView: View {
                 SystemSettingsButton(
                     pane: "com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")", isNeeded: banners == .denied
                 )
+            }
+            // No app can turn this on, or see whether it is.
+            SettingsRow(symbol: "square.and.arrow.up", title: "Share menu", detail: "To send files from other apps, turn on Orbynx there under Sharing") {
+                SystemSettingsButton(pane: "com.apple.LoginItems-Settings.extension?ExtensionItems", isNeeded: false)
             }
         }
     }

@@ -19,12 +19,14 @@
   "files": [
     { "kind": "folder", "path": "orbynx-mac", "target-membership": [ "orbynx-mac" ] },
     { "kind": "folder", "path": "orbynx-macTests", "target-membership": [ "orbynx-macTests" ] },
+    { "kind": "folder", "path": "ShareExtension", "target-membership": [ "ShareExtension" ] },
     {
       "kind": "group",
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/orbynx-mac.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/orbynx-macTests.xctest", "id": "000000000000000000000121", "type": "wrapper.cfbundle", "index": false },
+        { "path": "<PRODUCTS>/ShareExtension.appex", "id": "000000000000000000000122", "type": "wrapper.app-extension", "index": false, "target-membership": [ "orbynx-mac/copy/Embed Foundation Extensions" ] },
       ],
     },
   ],
@@ -34,18 +36,25 @@
       "id": "000000000000000100000000",
       "product": "Products/orbynx-mac.app",
       "product-type": "application",
+      "dependencies": [
+        "ShareExtension",
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",
         "resources",
+        {
+          "kind": "copy",
+          "name": "Embed Foundation Extensions",
+          "bundle-base-path": "plugins-directory",
+        },
       ],
       "package-product-members": [
         {
           "package": "apple",
           "product-name": "OrbynxNoise",
           "build-phase": { "build-phase": "frameworks" },
-        },
-        {
+        }, {
           "package": "apple",
           "product-name": "OrbynxProtocol",
           "build-phase": { "build-phase": "frameworks" },
@@ -123,6 +132,41 @@
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "SWIFT_VERSION": "5.0",
         "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/orbynx-mac.app/Contents/MacOS/orbynx-mac",
+      },
+    }, {
+      "name": "ShareExtension",
+      "id": "000000000000000300000000",
+      "product": "Products/ShareExtension.appex",
+      "product-type": "app-extension",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "build-settings": {
+        "CODE_SIGN_ENTITLEMENTS": "ShareExtension.entitlements",
+        "CODE_SIGN_IDENTITY[config=Debug][sdk=macosx*]": "Apple Development",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "1",
+        "DEVELOPMENT_TEAM": "CMYT6U2NFD",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "ShareExtension-Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Orbynx",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "@executable_path/../Frameworks",
+          "@executable_path/../../../../Frameworks",
+        ],
+        "MARKETING_VERSION": "1.0",
+        "PRODUCT_BUNDLE_IDENTIFIER[config=Debug]": "com.sharveshsivagnanampersonalteam.orbynxmac.share",
+        "PRODUCT_BUNDLE_IDENTIFIER[config=Release]": "devplaceholder.$(PROJECT_UNIQUE_VALUE:identifier).orbynx-mac.share",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SDKROOT": "macosx",
+        "SKIP_INSTALL": "YES",
+        "SUPPORTED_PLATFORMS": "macosx",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_DEFAULT_ACTOR_ISOLATION": "MainActor",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "SWIFT_VERSION": "5.0",
       },
     },
   ],

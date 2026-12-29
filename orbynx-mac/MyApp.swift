@@ -14,6 +14,8 @@ import SwiftUI
         .defaultSize(width: 1180, height: 800)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
+        // Shared files open the send box, not this window.
+        .handlesExternalEvents(matching: [])
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Send Files…") { delegate.services.openBox() }
@@ -74,6 +76,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusItem = statusItem
         services.iconFrame = { statusItem.frame }
         Task { await statusItem.run() }
+    }
+
+    /// Files that the user shared with Orbynx in another app. The extension in
+    /// `ShareExtension` hands them over.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !Self.isTesting else { return }
+        services.collect(urls.filter(\.isFileURL))
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
