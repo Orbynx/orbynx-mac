@@ -354,6 +354,7 @@ struct PeerMessageTests {
         #expect(notification.hasFailure && NotificationActionError(notification.failure) == .failed)
         #expect(text.hasFailure && TextSendError(text.failure) == .refused)
         #expect(MirrorEnd(.UNRECOGNIZED(99)) == .failed && MirrorEnd(.unspecified) == .failed)
+        #expect(OfferEnd(.init(id: 1, reason: .UNRECOGNIZED(99))) == .failed && OfferEnd(.init()) == .failed)
     }
 
     /// A failure without a reason is still a failure.

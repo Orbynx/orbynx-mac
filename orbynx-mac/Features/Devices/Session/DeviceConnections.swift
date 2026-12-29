@@ -23,6 +23,8 @@ final class DeviceConnections {
 
     /// The connected phones that can show their screen on this Mac.
     private var mirrorable: Set<String> = []
+    /// The connected phones that can take files from this Mac.
+    private var offerable: Set<String> = []
     /// The connected phones that this Mac can control, and whether their users allow it.
     private var controllable: [String: Bool] = [:]
 
@@ -139,6 +141,7 @@ final class DeviceConnections {
         reports[id] = nil
         textsStates[id] = nil
         mirrorable.remove(id)
+        offerable.remove(id)
         controllable[id] = nil
         clipboardAccess[id] = nil
         inboxes.removeValue(forKey: id)?.forget()
@@ -219,6 +222,15 @@ final class DeviceConnections {
     func mirror(_ id: String, to receiver: any ScreenReceiver) async -> MirrorEnd {
         guard mirrorable.contains(id), let session = sessions[id] else { return .offline }
         return await session.mirror(to: receiver)
+    }
+
+    /// Whether a device is connected and can take files from this Mac. An older phone app can't.
+    func canOffer(_ id: String) -> Bool { offerable.contains(id) }
+
+    /// Offers files to a connected device. See `DeviceSession.offer`.
+    func offer(_ files: OfferedFiles, to id: String) async -> OfferEnd {
+        guard offerable.contains(id), let session = sessions[id] else { return .offline }
+        return await session.offer(files)
     }
 
     /// Whether the user of a connected device allows this Mac to control it.
@@ -304,6 +316,7 @@ final class DeviceConnections {
         sessions = [:]
         textsStates = [:]
         mirrorable = []
+        offerable = []
         controllable = [:]
         clipboardAccess = [:]
         connecting = []
@@ -387,6 +400,7 @@ final class DeviceConnections {
                 sessions[id] = nil
                 textsStates[id] = nil
                 mirrorable.remove(id)
+                offerable.remove(id)
                 controllable[id] = nil
                 clipboardAccess[id] = nil
                 onDisconnect(id)
@@ -401,6 +415,7 @@ final class DeviceConnections {
             case .battery(let status): reports[id, default: Reports()].battery = status
             case .screenTime(let screenTime): reports[id, default: Reports()].screenTime = screenTime
             case .mirrorReady: mirrorable.insert(id)
+            case .offerReady: offerable.insert(id)
             case .control(let access): controllable[id] = access
             case .clipboard(let access): clipboardAccess[id] = access
             case .copied(let text): onCopy(id, text)

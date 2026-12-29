@@ -364,7 +364,7 @@ final class DeviceConnectionsTests {
         connections.refresh("phone-1")
         #expect(connections.sharesClipboard("phone-1") == nil)
         let others = Subscribe.allTopics.filter { $0 != .clipboard }
-        try await eventually("asked for everything else") { phone.received.last == .subscribe(.init(topics: others)) && others.count == 8 }
+        try await eventually("asked for everything else") { phone.received.last == .subscribe(.init(topics: others)) && others.count == Subscribe.allTopics.count - 1 }
 
         #expect(ended == 0)
         phone.session?.close()

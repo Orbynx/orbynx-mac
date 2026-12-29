@@ -26,6 +26,8 @@ final class DeviceSession {
         case clipboard(access: Bool)
         /// Someone copied a text there.
         case copied(ClipboardText)
+        /// It can take files that this Mac offers.
+        case offerReady
     }
 
     /// Tells it apart from earlier sessions with the same phone.
@@ -94,6 +96,8 @@ final class DeviceSession {
     /// The phone's screen. Handled off the main actor too.
     private let screen: ScreenStream
     private var lastMirror: Int32 = 0
+    /// The files that this Mac sends. Handled off the main actor as well.
+    private let offers: FileOffers
     private var onReport: (Report) -> Void = { _ in }
     private var isOver = false
 
@@ -102,6 +106,7 @@ final class DeviceSession {
         self.phone = phone
         transfers = FileTransfers { [queue] in queue.yield($0) }
         screen = ScreenStream { [queue] in queue.yield($0) }
+        offers = FileOffers(outbox: queue)
     }
 
     /// Greets the phone at the other end of `channel`, whose handshake proved
@@ -146,6 +151,7 @@ final class DeviceSession {
             isOver = true
             transfers.end()
             screen.end()
+            offers.end()
             let listRequests = [Int32](fileRequests.keys) + photoRequests.keys + albumRequests.keys
                 + conversationRequests.keys + textRequests.keys + contactRequests.keys + callRequests.keys
             for id in listRequests { listFailed(id, .disconnected) }
@@ -175,14 +181,16 @@ final class DeviceSession {
                 }
             }
             group.addTask { await requests.run() }
+            group.addTask { [offers] in await offers.run() }
             // Not on the main actor: a file comes in hundreds of messages each
             // second. While one is written to the disk, nothing more is read,
             // so the phone never sends faster than this Mac can save. The
             // same goes for the frames of its screen.
-            group.addTask { [channel, transfers, screen] in
+            group.addTask { [channel, transfers, screen, offers] in
                 while true {
                     let message = try await channel.receive(timeout: silence)
-                    if try !transfers.handle(message), try !screen.handle(message), try !requests.handle(message) {
+                    if try !transfers.handle(message), try !screen.handle(message),
+                       try !offers.handle(message), try !requests.handle(message) {
                         try await self.handle(message)
                     }
                 }
@@ -208,6 +216,7 @@ final class DeviceSession {
             askForThumbnails()
         case .textsChanged(let change): onReport(.textsChanged(change))
         case .mirrorReady: onReport(.mirrorReady)
+        case .offerReady: onReport(.offerReady)
         case .controlState(let state): onReport(.control(access: state.access))
         case .conversations(let list) where list.isValid: answer(\.conversationRequests, list.id, with: .success(list.page))
         case .texts(let list) where list.isValid: answer(\.textRequests, list.id, with: .success(list.page))
@@ -577,6 +586,26 @@ final class DeviceSession {
     func control(_ input: ControlInput) {
         guard !isOver, let id = screen.shownId else { return }
         for message in input.messages(for: id) { queue.yield(message) }
+    }
+
+    /// Offers files to the phone, which collects them if it wants them. Needs
+    /// `run`, and a phone that has sent `offerReady`: an older one would end the
+    /// session. Only one offer at a time.
+    ///
+    /// Cancelling the task takes the offer back.
+    ///
+    /// - Returns: how it ended. After `disconnected`, the same offer can go on in another session.
+    func offer(_ files: OfferedFiles) async -> OfferEnd {
+        guard !isOver else { return .disconnected }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                offers.start(files, continuation)
+                // Cancelled before it was added.
+                if Task.isCancelled { offers.withdraw(files.offer.id) }
+            }
+        } onCancel: {
+            offers.withdraw(files.offer.id)
+        }
     }
 
     /// Tells the phone that it is not linked any more, then ends the session.
