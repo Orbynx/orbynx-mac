@@ -6,7 +6,7 @@ Orbynx securely links a user's own devices and lets them talk directly over the 
 
 ## 1. Current state and next task
 
-**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While a Mac is linked, the phone announces itself, answers its linked Macs, and publishes its battery and screen time to them, also when the app is closed. Macs can browse its files and photos and download them, and see, answer and clear its notifications, and read, search and send its texts (SMS). They can show its screen live, after its user allowed it on the phone, and then control it: touch, keys and typing. They can show its history of calls and contacts, and answer, decline, end and make calls. What is copied on the phone arrives on their clipboard. The other way round, the phone shows how a linked Mac is doing, and browses and downloads files from the folders that the Mac's user shares. See §8 for what is tested and what is not.
+**Android:** steps 1 to 4 are built: scanning, the phone's identity, the Noise handshake and pairing, up to storing the trusted Mac. Trusted Macs can be removed. While a Mac is linked, the phone announces itself, answers its linked Macs, and publishes its battery and screen time to them, also when the app is closed. Macs can browse its files and photos and download them, and see, answer and clear its notifications, and read, search and send its texts (SMS). They can show its screen live, after its user allowed it on the phone, and then control it: touch, keys and typing. They can show its history of calls and contacts, and answer, decline, end and make calls. The phone sends files to them from a panel at the edge of its screen, or from Android's Share sheet. What is copied on the phone arrives on their clipboard. The other way round, the phone shows how a linked Mac is doing, and browses and downloads files from the folders that the Mac's user shares. See §8 for what is tested and what is not.
 
 **Mac, already built:** its side of the same. It connects to a linked phone by itself and keeps an encrypted session open.
 
@@ -38,7 +38,9 @@ The user started the clipboard on 2026-12-27: text that is copied on the phone a
 
 The user started the way from the Mac to the phone on 2026-12-28: a dashboard of the Mac, its shared files, a settings page on both apps, and a new design of this app. It is built and works on an emulator with the Mac's own code. **Next:** trying it on a real phone with the running Mac app, and then what the user picks.
 
-The user started sending files on 2026-12-29, like AirDrop, in both directions and the Mac first. From the Mac to the phone, both sides are built, and the user says that it works on the real phone. The phone takes the files without a question, saves them in `Download/Orbynx`, and shows in a notification how much is here and that they arrived, also while the app is closed. **Next:** what §8 lists as not tested, and then sending from the phone to the Mac, which needs a topic of its own.
+The user started sending files on 2026-12-29, like AirDrop, in both directions and the Mac first. From the Mac to the phone, both sides are built, and the user says that it works on the real phone. The phone takes the files without a question, saves them in `Download/Orbynx`, and shows in a notification how much is here and that they arrived, also while the app is closed. **Next:** what §8 lists as not tested.
+
+The other direction, from the phone to the Mac, was built on the same day on both sides: a panel that is always at the edge of the screen, where the user drops files that they dragged from a file manager, and picks a Mac. The user says that it works on the real phone. **Next:** what §8 lists as not tested.
 
 Update this section and §8 whenever a step is completed.
 
@@ -155,6 +157,7 @@ A session with a linked Mac (`MacSessions`):
 - With the topic `calls`, the phone sends `callState` at once and after each change. The Mac then sends `listCalls`, answered with `calls` or `filesFailed`, `listContacts`, and `placeCall`, `controlCall` and `changeCallAudio`, each answered with one `callResult`. The rules are in the same place, under "Calls". Declining with a text is `controlCall` and then `sendText`.
 - With the topic `clipboard`, the phone sends `clipboardState` at once and after each change, and `clipboardText` for the last copied text and each new one. The rules are in the same place, under "Clipboard".
 - With the topic `offers`, the phone sends `offerReady` once. The Mac then sends `offerFiles` and `withdrawOffer`. The phone collects the files with `downloadFile` and `offered`, and ends it with `offerEnded`. The rules are in the same place, under "Offers".
+- The topic `phoneOffers` is the other direction, and says that the Mac takes files. The phone then sends `offerFiles` and `withdrawOffer`, answers `downloadFile` with `offered`, and hears from `offerEnded` how it went. An older Mac doesn't subscribe to it, and must never get an offer.
 - `notLinked` may also come later, when a user removes the other device. The receiver keeps its entry until its own user removes it.
 
 ### 4.5 What the phone reports about itself
@@ -210,6 +213,7 @@ Permissions and backup:
 - The clipboard has a switch of its own in the accessibility settings, Orbynx Clipboard, which the settings page opens. The system then binds `ClipboardWatchService`. `clipboard_service.xml` asks for taps, short messages, announcements and changes of the window in front, never for the content of windows or for what is typed: keep it like that. The event for a window can have a dialog's text in it, which must not be read. For an app from a downloaded file, the user must first allow restricted settings. Android shows once for each copied text that Orbynx pasted from the clipboard, unless the user turned that off in the privacy settings.
 - `TURN_SCREEN_ON` is for the power button on a Mac, which turns the screen on again.
 - The battery exemption has no permission here either. The settings page shows whether Orbynx has it, and opens the app info, where the user picks Unrestricted.
+- `SYSTEM_ALERT_WINDOW` ("Display over other apps") is for the panel at the edge of the screen, which must be there while another app is open. The user turns it on in the system settings, which the settings page opens. For an app from a downloaded file, the user may first have to allow restricted settings. Without it, the Share sheet and Send files in the app still work.
 - Saving a Mac's files in `Download/Orbynx` needs no permission: `MediaStore` lets every app add files there.
 - Backup and device transfer are off for everything, so a restored phone cannot copy another's identity.
 
@@ -223,15 +227,16 @@ One folder for each area. Only `devices/` and `files/` have folders below them, 
 ```
 app/src/main/java/com/orbynx/orbynx_android/
   app/            OrbynxApplication (creates the services), MainActivity, MainViewModel, splash, themes screen
-  background/     BackgroundService (PresenceService, ReportService, FileService, PhotoService, TransferService, NotificationService, TextService, MirrorService, ControlService, CallService, ClipboardService, ComputerService, OfferService, UnlockedService), ForegroundService, OfferNotifications
+  background/     BackgroundService (PresenceService, ReportService, FileService, PhotoService, TransferService, NotificationService, TextService, MirrorService, ControlService, CallService, ClipboardService, ComputerService, OfferService, SendService, PanelService, UnlockedService), ForegroundService, TransferNotifications (OfferNotifications, SendingNotifications)
   security/       DeviceIdentity, DeviceIdentityManager, KeystoreStorage
   pairing/        PairingPayload, PairingSessionValidator, PairingService, ScanScreen, CameraScanner
   devices/        DevicesScreen, MacScreen, MacHero, MacDrawing, MacText, ThisPhone
     monitoring/   PhoneBattery, PhoneScreenTime, ScreenTimeCalculator
     session/      MacSessions, MacRequests, PhoneAnnouncer
     storage/      TrustedMac, DeviceDatabase, DeviceStorageError, DeviceStorageManager
-  files/          PhoneFiles
+  files/          PhoneFiles, FileContent
     mac/          MacBrowser, MacFilesScreen, MacDownloads, MacOffers, OfferSheet, Pace, PhoneDownloads, DownloadsScreen, MacFileText
+  sending/        FileTray, OutgoingFiles, SharedFiles, EdgePanel, PanelChoice, TrayContent, SendActivity, SendingText
   settings/       SettingsScreen, PhoneAccess
   photos/         PhonePhotos, AlbumKey, MediaStorePhotos
   notifications/  PhoneNotifications, NotificationReader, PhoneNotificationListener
@@ -352,6 +357,8 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - `answerMirroring(show)` shows the screen, apart from everything else. A new `startMirror` or a `stopMirror` cancels `show`, but never a message on its way.
   - `answerControl(perform)` hands over touches, keys and texts in their order, with the request for the screen. One for another screen is ignored. One outside the contract, or more than 1,024 that wait, end the session.
   - `publishers` are the flows a Mac can subscribe to, by topic. Each service calls `publish` with its own. A new subscription stops the old flows but never a message on its way: cancelling `send` closes the channel. A flow must not fail, because that would end the session.
+  - `offer(macId, files)` offers files of this phone and returns how it ended. It throws `Disconnected` if the session ended first: offer the same ones again, with the same id. Cancelling it takes them back. There is one at a time for each Mac.
+  - `sendOffered()` answers the requests for them, in a line of its own next to the shared files, also with 16 open requests at most. A request after the end gives `notFound`.
 - `MacRequests`: what this phone asks one Mac for in one session: its state, folders and files. `MacSessions` has one for each session, and offers `computers`, `answering`, `files` and `download`. Invariants:
   - Nothing is asked before the first `computerState`, also no `cancelDownload`.
   - Each request ends: with its answer, with the session, or after 15 seconds (a download after 30 seconds without a part). An answer that nobody waits for is ignored. One outside the contract ends the session.
@@ -368,6 +375,22 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - The last end for each Mac is remembered and repeated, because the answer can get lost.
   - Files that are complete stay, also after a stop. The unfinished one is deleted once the offer is over.
   - A question disappears 30 seconds after its Mac left.
+- `FileContent`, `fileAnswer`, `sendContent` (`files/`): the whole answer to a request for a file, for the shared files and for those that the user sends.
+- `FileTray`: the files that the user collects for a Mac, who gets them, and what is on its way. Without Android classes: `FileOpener` is what it needs from the system. `SendService` runs it. Invariants:
+  - A file is opened as soon as it is added, and stays open until it was sent or removed. Another app lets Orbynx read it only for a moment, but an open file stays readable. So there are at most 1,000.
+  - The Mac asks for the files, so after a lost connection it goes on where it was. If three sessions in a row end without anything having left, it fails.
+  - A failed one keeps its files, so that the user can send them again. That is a new offer.
+  - `sendings` and the names stay in memory and are never logged.
+- `SharedFiles`: the `FileOpener` of the system. Invariants:
+  - It takes only `content` addresses, and none of Orbynx itself. With a path, another app could have Orbynx send its own files, such as the identity key.
+  - What isn't a real file, for example because it comes from a cloud, is copied first. The copy is deleted at once and only stays open.
+- `EdgePanel`: the handle at the edge of the screen, in a window over other apps. `PanelService` shows it while a Mac is linked, the user allowed it and didn't turn it off (`PanelChoice`). Invariants:
+  - It grows into a place to drop files when a drag with files starts, and a tap or a swipe opens the tray. It can be moved along both edges.
+  - It never takes the keyboard. Only what it draws gets touches, so the window is never larger than that.
+  - `OnReceiveContentListener` gets the dropped files, because only with it the system asks for the permission to read them without an activity. The permission ends with the last reference to the `ContentInfo`, so keep that until all files are open.
+  - The listener for drags only looks and returns `false`. With `true`, the files would never arrive.
+- `SendActivity`: the same tray as a sheet, for Android's Share sheet, for Send files in the app and for the system's list of files. Any app can open it, so nothing is sent before the user taps Send.
+- `TransferNotifications`: what `OfferNotifications` and `SendingNotifications` share. The latter shows how much has left, with Stop, and then that it is on the Mac.
 - `OfferNotifications`: the progress with Stop, and that the files arrived. Before that the question with Accept and Decline, if the user wants it. They are apart from the notification of `ForegroundService`, which runs them. Both name the first file. What arrived stays until the user dismisses it, also after the service started again. Never log their titles.
 - `PhoneDownloads`: saves them in `Download/Orbynx` with `MediaStore`. Until one is complete, only Orbynx sees it. A name that is taken gets a number, so nothing is replaced. Names come from the network, so use `savedName`. What a killed process left behind is deleted at the next start.
 - `batteryStatus()` (`PhoneBattery`): a flow from the system's battery broadcast. It repeats only when the level, state or source changes.
@@ -513,7 +536,13 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **Files that a Mac sends on a real phone, reported by the user on 2026-12-29** (CPH2603, Android 15): it works, without single results. The user said so again after the question was turned off by default and the notifications got the name of the file, with a debug build and the real Mac app. There are 339 unit tests. That "arrived" stays after the service started again has none. The device test was changed for all this, but only compiled, as the user asked for no emulator.
 **Not tested yet:** offers on a real phone in detail: with the screen off, many or large files, after a lost connection outside unit tests, and in a release build, which was only built. The question in the app, the list and the switch were not looked at.
 
+**Files to a Mac, checked on 2026-12-29 with unit tests** (356 in all): the contract, sessions, collecting, sending, a lost connection, stopping, and what the Mac answers. `SharedFiles`, `EdgePanel` and `SendActivity` talk to Android and have no tests. That an overlay gets files dragged from another app is taken from Android's source. The Mac's side has its own unit tests. It did not run on an emulator, as the user asked.
+**Files to a Mac on a real phone, reported by the user on 2026-12-29:** it works, without single results.
+**Not tested yet:** sending to a Mac in detail: which file managers let files be dragged to the panel, whether it is in the way of other apps, turning the phone, the Share sheet with several apps, files from a cloud, many or large files, a lost connection outside unit tests, the screen off, and a release build, which was only built.
+
 **Decisions**
+- **2026-12-29: The place for files is an overlay at the edge of the screen**, as the user asked for one that is always there. *Reason:* only a window over other apps can take what is dragged out of a file manager. Not every file manager lets files leave it, so the Share sheet and the system's list of files do the same.
+- **2026-12-29: The Mac says that it takes files by subscribing to a topic of its own.** *Reason:* a phone ignores topics that it doesn't know, so both apps can be updated in any order.
 - **2026-12-29: The phone takes files from a linked Mac without asking**, as the user decided. It replaces the decision of the same day to ask each time. *Reason:* both users approved the link, so the Mac is trusted, and a notification shows what comes and can stop it. Who wants to be asked can turn that on in the settings. The files go to `Download/Orbynx`, like those that the phone downloads.
 - **2026-12-28: The phone asks the Mac for files with the messages that the Mac uses for the phone's**, over the same session. *Reason:* the rules are the same, and so is the code that checks them. The phone still never looks for Macs or connects to one.
 - **2026-12-28: Files from a Mac go to `Download/Orbynx`, one at a time.** *Reason:* every file manager shows that folder, it needs no permission, and several at once would not be faster over one connection.
