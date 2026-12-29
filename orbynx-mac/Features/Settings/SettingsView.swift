@@ -90,7 +90,7 @@ struct SettingsView: View {
 
     private var filesSection: some View {
         SettingsSection(title: "Downloads") {
-            SettingsRow(symbol: "arrow.down.to.line", title: "Download folder", detail: "For files and photos from your phones") {
+            SettingsRow(symbol: "arrow.down.to.line", title: "Download folder", detail: "For what you download, and what your phones send") {
                 DownloadLocationMenu(location: .shared)
             }
         }

@@ -19,6 +19,8 @@ final class AppServices {
 
     /// Keeps its list while a phone is away.
     let downloads = DownloadManager()
+    /// What the phones send to this Mac.
+    let received = ReceivedFiles()
     let navigation = Navigation()
     /// What this Mac's user lets the phones see and download.
     let sharedFolders = SharedFolders()
@@ -55,7 +57,7 @@ final class AppServices {
         box.onProblem = { [weak self] in self?.openBox() }
         return box
     }()
-    @ObservationIgnored private(set) lazy var boxPanel = SendBoxPanel(box: box) { [weak self] in self?.showWindow() }
+    @ObservationIgnored private(set) lazy var boxPanel = SendBoxPanel(box: box, received: received) { [weak self] in self?.showWindow() }
     /// Where the icon in the menu bar is. The box opens under it. `nil` if it isn't there.
     @ObservationIgnored var iconFrame: () -> CGRect? = { nil }
     /// The launch animation is shown once, not each time the window opens.
@@ -79,10 +81,12 @@ final class AppServices {
         }
     }
 
-    /// Stops trusting a device, and sending it files.
+    /// Stops trusting a device, and the files on their way to or from it.
     func unlink(_ id: String) throws {
         try connections?.unlink(id)
         box.forget(id)
+        received.forget(id)
+        banners?.removeFiles(of: id)
     }
 
     func turnClipboard(_ on: Bool, for id: String) {
@@ -199,6 +203,7 @@ final class AppServices {
     /// The app quits.
     func stop() async {
         downloads.discardUnfinished()
+        received.discardUnfinished()
         await banners?.removeAll()
     }
 
@@ -211,6 +216,20 @@ final class AppServices {
             }
         )
         self.banners = banners
+        received.use(IncomingSource(
+            fetch: { id, offer, number, offset, receiver throws(FileTransferError) in
+                try await connections.collect(number, of: offer, from: offset, on: id, to: receiver)
+            },
+            end: { id, end in connections.end(end, on: id) }
+        ))
+        received.onStart = { banners.expectFiles() }
+        received.onEnd = { [received] group in
+            banners.filesEnded(group.headline, group.statusText, from: group.deviceId) { received.reveal(group) }
+        }
+        connections.onOffer = { [received] id, offer in
+            if let device = connections.devices.first(where: { $0.id == id }) { received.offered(offer, by: device) }
+        }
+        connections.onOfferWithdrawn = { [received] id, offer in received.withdrawn(offer, by: id) }
         connections.wantsClipboard = clipboard.isOn
         connections.onCopy = { [clipboard] id, text in clipboard.received(text, from: id) }
         connections.onDisconnect = clipboard.disconnected

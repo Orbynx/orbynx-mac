@@ -10,7 +10,7 @@ struct SendBoxPanelView: View {
             Color.clear
             if panel.isOpen {
                 SendBoxView(
-                    box: panel.box, isTargeted: panel.isTargeted, onPick: panel.pickFiles, onOpenApp: panel.openApp, onClose: panel.close
+                    box: panel.box, received: panel.received, isTargeted: panel.isTargeted, onPick: panel.pickFiles, onOpenApp: panel.openApp, onClose: panel.close
                 )
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { panel.cardMoved(to: $0) }
                 .padding(.horizontal, SendBoxPanel.margin)
@@ -24,9 +24,10 @@ struct SendBoxPanelView: View {
     }
 }
 
-/// The box: files on top, then who gets them, then what is on its way.
+/// The box: files on top, then who gets them, then what is on its way in both directions.
 struct SendBoxView: View {
     let box: SendBox
+    let received: ReceivedFiles
     let isTargeted: Bool
     let onPick: () -> Void
     let onOpenApp: () -> Void
@@ -53,6 +54,10 @@ struct SendBoxView: View {
                 Rectangle().fill(Theme.hairline).frame(height: 1)
                 SendingList(box: box)
             }
+            if !received.groups.isEmpty {
+                Rectangle().fill(Theme.hairline).frame(height: 1)
+                IncomingList(received: received)
+            }
         }
         .padding(14)
         .frame(width: SendBoxPanel.width)
@@ -68,6 +73,7 @@ struct SendBoxView: View {
         )
         .animation(.smooth(duration: 0.26), value: box.files)
         .animation(.smooth(duration: 0.26), value: box.sendings.map(\.id))
+        .animation(.smooth(duration: 0.26), value: received.groups.map(\.id))
         .animation(.easeOut(duration: 0.15), value: isTargeted)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Send files to a phone")
@@ -282,7 +288,7 @@ private struct BoxDeviceRow: View {
 #Preview {
     SendBoxView(
         box: SendBox(source: .init(devices: { [] }, session: { _ in nil }, offer: { _, _ in .offline })),
-        isTargeted: false, onPick: {}, onOpenApp: {}, onClose: {}
+        received: ReceivedFiles(), isTargeted: false, onPick: {}, onOpenApp: {}, onClose: {}
     )
     .padding(40)
 }

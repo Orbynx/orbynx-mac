@@ -38,9 +38,9 @@ final class StatusItem: NSObject, NSWindowDelegate, NSDraggingDestination {
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
 
-    /// Shows how much of the files has been sent, until it is cancelled.
+    /// Shows how much of the files has been sent, or has arrived, until it is cancelled.
     func run() async {
-        for await percent in Observations({ [box = services.box] in box.progress.map { Int($0 * 100) } }) {
+        for await percent in Observations({ [box = services.box, received = services.received] in (box.progress ?? received.progress).map { Int($0 * 100) } }) {
             item.button?.title = percent.map { " \($0)%" } ?? ""
         }
     }

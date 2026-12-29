@@ -14,6 +14,8 @@ final class SendBoxPanel {
     private(set) var isPicking = false
 
     @ObservationIgnored let box: SendBox
+    /// The box also shows what comes from the phones.
+    @ObservationIgnored let received: ReceivedFiles
     @ObservationIgnored private let onOpenApp: () -> Void
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var closing: Task<Void, Never>?
@@ -24,9 +26,11 @@ final class SendBoxPanel {
     static let margin: CGFloat = 20
     /// The window is higher than what is drawn, because the box grows. The rest
     /// is empty, and clicks there go to the app behind it.
-    static let size = CGSize(width: width + 2 * margin, height: 720)
+    static let size = CGSize(width: width + 2 * margin, height: 840)
 
-    init(box: SendBox, onOpenApp: @escaping () -> Void) { (self.box, self.onOpenApp) = (box, onOpenApp) }
+    init(box: SendBox, received: ReceivedFiles, onOpenApp: @escaping () -> Void) {
+        (self.box, self.received, self.onOpenApp) = (box, received, onOpenApp)
+    }
 
     /// - Parameter icon: the frame of the icon on the screen. Without it, the
     ///   box opens in the upper right corner.
@@ -49,6 +53,7 @@ final class SendBoxPanel {
         guard isOpen else { return }
         (isOpen, isTargeted) = (false, false)
         box.removeFinished()
+        received.removeFinished()
         // It fades out first.
         closing = Task {
             try? await Task.sleep(for: .milliseconds(300))
