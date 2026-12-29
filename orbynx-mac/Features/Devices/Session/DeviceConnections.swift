@@ -34,6 +34,10 @@ final class DeviceConnections {
     @ObservationIgnored var wantsClipboard: (_ deviceId: String) -> Bool = { _ in true }
     /// Every text that was copied on a device, also while no page shows it.
     @ObservationIgnored var onCopy: (_ deviceId: String, ClipboardText) -> Void = { _, _ in }
+    /// A device wants to send files to this Mac. It asks again after a lost connection.
+    @ObservationIgnored var onOffer: (_ deviceId: String, FileOffer) -> Void = { _, _ in }
+    /// A device takes back the offer with this id.
+    @ObservationIgnored var onOfferWithdrawn: (_ deviceId: String, Int64) -> Void = { _, _ in }
     /// A session with a device ended.
     @ObservationIgnored var onDisconnect: (_ deviceId: String) -> Void = { _ in }
 
@@ -233,6 +237,17 @@ final class DeviceConnections {
         return await session.offer(files)
     }
 
+    /// Loads one of the files that a connected device offered. See `DeviceSession.collect`.
+    func collect(
+        _ number: Int32, of offer: Int64, from offset: Int64, on id: String, to receiver: any FileReceiver
+    ) async throws(FileTransferError) {
+        guard let session = sessions[id] else { throw .offline }
+        try await session.collect(number, of: offer, from: offset, to: receiver)
+    }
+
+    /// Tells a device how its offer ended, if it is connected.
+    func end(_ offer: OfferEnded, on id: String) { sessions[id]?.end(offer) }
+
     /// Whether the user of a connected device allows this Mac to control it.
     /// `nil` if it isn't connected, and for an older phone app.
     func allowsControl(_ id: String) -> Bool? { controllable[id] }
@@ -416,6 +431,8 @@ final class DeviceConnections {
             case .screenTime(let screenTime): reports[id, default: Reports()].screenTime = screenTime
             case .mirrorReady: mirrorable.insert(id)
             case .offerReady: offerable.insert(id)
+            case .offered(let offer): onOffer(id, offer)
+            case .offerWithdrawn(let offer): onOfferWithdrawn(id, offer)
             case .control(let access): controllable[id] = access
             case .clipboard(let access): clipboardAccess[id] = access
             case .copied(let text): onCopy(id, text)

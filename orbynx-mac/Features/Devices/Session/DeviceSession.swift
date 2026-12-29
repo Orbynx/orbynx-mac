@@ -28,6 +28,10 @@ final class DeviceSession {
         case copied(ClipboardText)
         /// It can take files that this Mac offers.
         case offerReady
+        /// It wants to send files to this Mac.
+        case offered(FileOffer)
+        /// It takes back the offer with this id.
+        case offerWithdrawn(Int64)
     }
 
     /// Tells it apart from earlier sessions with the same phone.
@@ -217,6 +221,8 @@ final class DeviceSession {
         case .textsChanged(let change): onReport(.textsChanged(change))
         case .mirrorReady: onReport(.mirrorReady)
         case .offerReady: onReport(.offerReady)
+        case .offerFiles(let offer) where offer.isValid: onReport(.offered(offer))
+        case .withdrawOffer(let withdrawn): onReport(.offerWithdrawn(withdrawn.id))
         case .controlState(let state): onReport(.control(access: state.access))
         case .conversations(let list) where list.isValid: answer(\.conversationRequests, list.id, with: .success(list.page))
         case .texts(let list) where list.isValid: answer(\.textRequests, list.id, with: .success(list.page))
@@ -541,13 +547,33 @@ final class DeviceSession {
     func download(
         _ path: String, from offset: Int64, isUrgent: Bool = false, to receiver: any FileReceiver
     ) async throws(FileTransferError) {
+        try await load(isOffered: false, from: offset, to: receiver) { .init(id: $0, path: path, offset: offset, urgent: isUrgent) }
+    }
+
+    /// Asks the phone for one of the files that it offered. See `download`.
+    /// - Parameter number: from 1 to the number of offered files.
+    func collect(
+        _ number: Int32, of offer: Int64, from offset: Int64, to receiver: any FileReceiver
+    ) async throws(FileTransferError) {
+        try await load(isOffered: true, from: offset, to: receiver) { .init(id: $0, offer: offer, number: number, offset: offset) }
+    }
+
+    /// Tells the phone how its offer ended.
+    func end(_ offer: OfferEnded) {
+        if !isOver { queue.yield(.offerEnded(offer)) }
+    }
+
+    private func load(
+        isOffered: Bool, from offset: Int64, to receiver: any FileReceiver, _ request: (Int32) -> FileDownloadRequest
+    ) async throws(FileTransferError) {
         guard !isOver else { throw .disconnected }
         lastTransfer += 1
         let id = lastTransfer
+        let request = request(id)
         try await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                transfers.add(id, from: offset, to: receiver, continuation)
-                queue.yield(.downloadFile(.init(id: id, path: path, offset: offset, urgent: isUrgent)))
+                transfers.add(id, from: offset, isOffered: isOffered, to: receiver, continuation)
+                queue.yield(.downloadFile(request))
                 // Cancelled before it was added.
                 if Task.isCancelled { transfers.cancel(id) }
             }

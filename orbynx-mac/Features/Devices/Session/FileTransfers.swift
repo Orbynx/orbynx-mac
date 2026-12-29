@@ -20,6 +20,8 @@ nonisolated final class FileTransfers: Sendable {
 
     private struct Transfer {
         let offset: Int64
+        /// The phone names a file that it offered.
+        let isOffered: Bool
         let receiver: any FileReceiver
         let continuation: CheckedContinuation<Outcome, Never>
         /// How many bytes are still to come. `nil` before the start.
@@ -32,8 +34,10 @@ nonisolated final class FileTransfers: Sendable {
     init(send: @escaping @Sendable (PeerMessage.Content) -> Void) { self.send = send }
 
     /// `continuation` is resumed when the transfer is over, for any reason.
-    func add(_ id: Int32, from offset: Int64, to receiver: any FileReceiver, _ continuation: CheckedContinuation<Outcome, Never>) {
-        transfers.withLock { $0[id] = Transfer(offset: offset, receiver: receiver, continuation: continuation) }
+    func add(
+        _ id: Int32, from offset: Int64, isOffered: Bool = false, to receiver: any FileReceiver, _ continuation: CheckedContinuation<Outcome, Never>
+    ) {
+        transfers.withLock { $0[id] = Transfer(offset: offset, isOffered: isOffered, receiver: receiver, continuation: continuation) }
     }
 
     /// Stops a transfer, also on the phone. Does nothing if it is over.
@@ -54,7 +58,8 @@ nonisolated final class FileTransfers: Sendable {
         case .fileStart(let start):
             let receiver = try transfers.withLock { transfers throws(SecureChannelError) -> (any FileReceiver)? in
                 guard let transfer = transfers[start.id] else { return nil }
-                guard transfer.missing == nil, start.modified >= 0, start.size >= transfer.offset else { throw .unexpectedMessage }
+                guard transfer.missing == nil, start.modified >= 0, start.size >= transfer.offset,
+                      !transfer.isOffered || start.hasValidPath else { throw .unexpectedMessage }
                 transfers[start.id]?.missing = start.size - transfer.offset
                 return transfer.receiver
             }
