@@ -42,13 +42,37 @@ final class AppServices {
     )
     /// Calls, while the user isn't looking at their page. It needs no window.
     @ObservationIgnored private(set) var callPanel: CallPanel?
+    /// The files that the user collects for a phone. It needs no window.
+    @ObservationIgnored private(set) lazy var box: SendBox = {
+        let box = SendBox(source: OfferSource(
+            devices: { [weak self] in self?.devices ?? [] },
+            session: { [weak self] id in
+                guard let connections = self?.connections, connections.canOffer(id) else { return nil }
+                return connections.openSessions[id]
+            },
+            offer: { [weak self] in await self?.connections?.offer($0, to: $1) ?? .offline }
+        ))
+        box.onProblem = { [weak self] in self?.openBox() }
+        return box
+    }()
+    @ObservationIgnored private(set) lazy var boxPanel = SendBoxPanel(box: box) { [weak self] in self?.showWindow() }
+    /// Where the icon in the menu bar is. The box opens under it. `nil` if it isn't there.
+    @ObservationIgnored var iconFrame: () -> CGRect? = { nil }
     /// The launch animation is shown once, not each time the window opens.
     var showsSplash = true
 
     @ObservationIgnored private(set) var banners: BannerCenter?
-    /// Opens the window, or brings it to the front. Only a view can do that, so one sets it.
+    /// Opens the window, or brings it to the front. `MyApp` sets it.
     @ObservationIgnored var showWindow: () -> Void = {}
     @ObservationIgnored private var wakefulness: (any NSObjectProtocol)?
+
+    func openBox() { boxPanel.open(under: iconFrame()) }
+
+    /// Stops trusting a device, and sending it files.
+    func unlink(_ id: String) throws {
+        try connections?.unlink(id)
+        box.forget(id)
+    }
 
     func turnClipboard(_ on: Bool, for id: String) {
         clipboard.turn(on, for: id)

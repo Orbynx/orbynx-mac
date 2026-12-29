@@ -2,8 +2,7 @@ import AppKit
 import OrbynxProtocol
 import SwiftUI
 
-/// The menu behind the icon in the menu bar. It shows that Orbynx goes on
-/// without a window, and leads back to it.
+/// The menu of the icon in the menu bar, for a right click.
 struct MenuBarView: View {
     let services: AppServices
 
@@ -21,6 +20,7 @@ struct MenuBarView: View {
             }
         }
         Divider()
+        Button("Send Files…") { services.openBox() }
         Button("Open Orbynx") { services.showWindow() }
         Button("Settings…") {
             services.navigation.openSettings()
@@ -38,19 +38,10 @@ struct MenuBarView: View {
     }
 }
 
-/// The icon in the menu bar. It is always there, so it also knows how to open the window.
-struct MenuBarIcon: View {
-    let services: AppServices
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Image(nsImage: Self.image)
-            .accessibilityLabel("Orbynx")
-            .onAppear { services.showWindow = { MainWindow.open(openWindow) } }
-    }
-
+/// The drawing of the icon in the menu bar.
+enum MenuBarIcon {
     /// The core with one orbit, which passes in front of it. macOS colors it.
-    private static let image: NSImage = {
+    static let image: NSImage = {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.translateBy(x: rect.midX, y: rect.midY)

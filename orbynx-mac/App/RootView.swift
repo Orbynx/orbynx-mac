@@ -36,7 +36,7 @@ struct RootView: View {
                     onTurnClipboard: services.turnClipboard,
                     inbox: { services.connections?.inbox(of: $0) },
                     line: { services.connections?.line(of: $0) },
-                    onRemove: { try services.connections?.unlink($0) }
+                    onRemove: services.unlink
                 ) {
                     if let pairing = services.pairing, let pairingListener = services.pairingListener {
                         LinkDeviceView(service: pairing, listener: pairingListener) {

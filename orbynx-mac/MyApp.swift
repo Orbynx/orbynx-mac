@@ -3,8 +3,11 @@ import SwiftUI
 
 @main struct MyApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
+        // Also without a window, so no view can do this.
+        let _ = delegate.services.showWindow = { MainWindow.open(openWindow) }
         Window("Orbynx", id: MainWindow.id) {
             RootView(services: delegate.services)
         }
@@ -12,6 +15,10 @@ import SwiftUI
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .newItem) {
+                Button("Send Files…") { delegate.services.openBox() }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") {
                     delegate.services.navigation.openSettings()
@@ -24,12 +31,6 @@ import SwiftUI
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
             }
-        }
-
-        MenuBarExtra(isInserted: .constant(!AppDelegate.isTesting)) {
-            MenuBarView(services: delegate.services)
-        } label: {
-            MenuBarIcon(services: delegate.services)
         }
     }
 }
@@ -59,6 +60,7 @@ enum MainWindow {
 /// Starts the services with the app, and keeps the app going without a window.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let services = AppServices()
+    private var statusItem: StatusItem?
 
     /// Tests run inside the app. They must not reach the user's phones, or ask
     /// for permissions.
@@ -66,7 +68,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !Self.isTesting else { return }
+        TemporaryCopy.removeAll()
         services.start()
+        let statusItem = StatusItem(services: services)
+        self.statusItem = statusItem
+        services.iconFrame = { statusItem.frame }
+        Task { await statusItem.run() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
