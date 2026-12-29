@@ -36,7 +36,9 @@ The user started calls on 2026-12-27: the history, contacts, calling, answering,
 
 The user started the clipboard on 2026-12-27: text that is copied on the phone arrives on the Mac's clipboard by itself, not the other way round. It is built, and the user says that it works on the real phone. **Next:** what §8 lists as not tested.
 
-The user started the way from the Mac to the phone on 2026-12-28: a dashboard of the Mac, its shared files, a settings page on both apps, and a new design of this app. It is built and works on an emulator with the Mac's own code. **Next:** trying it on a real phone with the running Mac app, and then what the user picks. Sending a file from one device to the other without the other asking for it is not built: it needs decisions of the user, such as whether the receiver is asked first.
+The user started the way from the Mac to the phone on 2026-12-28: a dashboard of the Mac, its shared files, a settings page on both apps, and a new design of this app. It is built and works on an emulator with the Mac's own code. **Next:** trying it on a real phone with the running Mac app, and then what the user picks.
+
+The user started sending files on 2026-12-29, like AirDrop, in both directions and the Mac first. From the Mac to the phone, both sides are built, and the user says that it works on the real phone. The phone takes the files without a question, saves them in `Download/Orbynx`, and shows in a notification how much is here and that they arrived, also while the app is closed. **Next:** what §8 lists as not tested, and then sending from the phone to the Mac, which needs a topic of its own.
 
 Update this section and §8 whenever a step is completed.
 
@@ -134,7 +136,7 @@ The Noise session replaces the HKDF pairing secret of earlier versions. The prot
 
 A missing field reads as 0, `""` or unspecified, never as an error. So check what must be there (`hasPage()`, `isValid`).
 
-Types `01` to `06` are for pairing, `10` to `4E` for a session with a linked Mac. Each group is refused in the other place.
+Types `01` to `06` are for pairing, `10` to `52` for a session with a linked Mac. Each group is refused in the other place.
 
 A session with a linked Mac (`MacSessions`):
 - The Mac connects to the announced port (§4.6) as the Noise initiator, with the phone's pinned key. The phone is the responder.
@@ -152,6 +154,7 @@ A session with a linked Mac (`MacSessions`):
 - With the topic `control`, the phone sends `controlState` at once and after each change. While it shows its screen, the Mac then sends `touchScreen`, `pressKey` and `typeText`, which have no answer. The rules are in the same place, under "Control".
 - With the topic `calls`, the phone sends `callState` at once and after each change. The Mac then sends `listCalls`, answered with `calls` or `filesFailed`, `listContacts`, and `placeCall`, `controlCall` and `changeCallAudio`, each answered with one `callResult`. The rules are in the same place, under "Calls". Declining with a text is `controlCall` and then `sendText`.
 - With the topic `clipboard`, the phone sends `clipboardState` at once and after each change, and `clipboardText` for the last copied text and each new one. The rules are in the same place, under "Clipboard".
+- With the topic `offers`, the phone sends `offerReady` once. The Mac then sends `offerFiles` and `withdrawOffer`. The phone collects the files with `downloadFile` and `offered`, and ends it with `offerEnded`. The rules are in the same place, under "Offers".
 - `notLinked` may also come later, when a user removes the other device. The receiver keeps its entry until its own user removes it.
 
 ### 4.5 What the phone reports about itself
@@ -220,7 +223,7 @@ One folder for each area. Only `devices/` and `files/` have folders below them, 
 ```
 app/src/main/java/com/orbynx/orbynx_android/
   app/            OrbynxApplication (creates the services), MainActivity, MainViewModel, splash, themes screen
-  background/     BackgroundService (PresenceService, ReportService, FileService, PhotoService, TransferService, NotificationService, TextService, MirrorService, ControlService, CallService, ClipboardService, ComputerService, UnlockedService), ForegroundService
+  background/     BackgroundService (PresenceService, ReportService, FileService, PhotoService, TransferService, NotificationService, TextService, MirrorService, ControlService, CallService, ClipboardService, ComputerService, OfferService, UnlockedService), ForegroundService, OfferNotifications
   security/       DeviceIdentity, DeviceIdentityManager, KeystoreStorage
   pairing/        PairingPayload, PairingSessionValidator, PairingService, ScanScreen, CameraScanner
   devices/        DevicesScreen, MacScreen, MacHero, MacDrawing, MacText, ThisPhone
@@ -228,7 +231,7 @@ app/src/main/java/com/orbynx/orbynx_android/
     session/      MacSessions, MacRequests, PhoneAnnouncer
     storage/      TrustedMac, DeviceDatabase, DeviceStorageError, DeviceStorageManager
   files/          PhoneFiles
-    mac/          MacBrowser, MacFilesScreen, MacDownloads, PhoneDownloads, DownloadsScreen, MacFileText
+    mac/          MacBrowser, MacFilesScreen, MacDownloads, MacOffers, OfferSheet, Pace, PhoneDownloads, DownloadsScreen, MacFileText
   settings/       SettingsScreen, PhoneAccess
   photos/         PhonePhotos, AlbumKey, MediaStorePhotos
   notifications/  PhoneNotifications, NotificationReader, PhoneNotificationListener
@@ -237,7 +240,7 @@ app/src/main/java/com/orbynx/orbynx_android/
   mirroring/      PhoneMirror, ScreenVideo, ScreenCapture, MirrorConsent
   clipboard/      PhoneClipboard, CopySigns, WindowTrail, ClipboardWatchService
   control/        PhoneControl, PhoneControlService, StayUnlocked
-  communication/  SecureChannel, PeerMessage, Page, and the limits and checks: DeviceMessages, ReportMessages, FileMessages, PhotoMessages, NotificationMessages, TextMessages, MirrorMessages, ControlMessages, CallMessages, ClipboardMessages, ComputerMessages. TimePosition is where a list by time goes on
+  communication/  SecureChannel, PeerMessage, Page, and the limits and checks: DeviceMessages, ReportMessages, FileMessages, PhotoMessages, NotificationMessages, TextMessages, MirrorMessages, ControlMessages, CallMessages, ClipboardMessages, ComputerMessages, OfferMessages. TimePosition is where a list by time goes on
   shared/         TCPConnection, MessageFrame, NetworkError, LocalNetwork, PrintableText, theme, common UI (Components, Page, Meters)
 app/src/test/          unit tests, same folders
 app/src/sharedTest/    TestMessages: short ways to make messages, for both kinds of tests
@@ -359,6 +362,13 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - After a lost connection, or a pause, it goes on where it was if size and time of change are the same, and otherwise from the start. If two sessions in a row end without a byte, it fails.
   - Removing one deletes only an unfinished file. The list is not saved, because names are private.
   - Progress is shown four times a second, not for each part.
+- `MacOffers`: the files that Macs send to this phone, one after the other for each Mac. Without Android classes. `OfferService` runs it. Invariants:
+  - A linked Mac is trusted, so its files are taken without a question. Only if the user turned on "Ask before receiving" in the settings, nothing is loaded before they said yes.
+  - The answer and what is here are kept for the next session, but only in memory: after the process ended, it starts over.
+  - The last end for each Mac is remembered and repeated, because the answer can get lost.
+  - Files that are complete stay, also after a stop. The unfinished one is deleted once the offer is over.
+  - A question disappears 30 seconds after its Mac left.
+- `OfferNotifications`: the progress with Stop, and that the files arrived. Before that the question with Accept and Decline, if the user wants it. They are apart from the notification of `ForegroundService`, which runs them. Both name the first file. What arrived stays until the user dismisses it, also after the service started again. Never log their titles.
 - `PhoneDownloads`: saves them in `Download/Orbynx` with `MediaStore`. Until one is complete, only Orbynx sees it. A name that is taken gets a number, so nothing is replaced. Names come from the network, so use `savedName`. What a killed process left behind is deleted at the next start.
 - `batteryStatus()` (`PhoneBattery`): a flow from the system's battery broadcast. It repeats only when the level, state or source changes.
 - `PhoneScreenTime`: the last 7 days from the system's usage events, every 5 minutes, and as soon as the user allowed it. The system tells about that change: asking again and again would drain the battery in the background. It leaves out the home screen. Never log it.
@@ -499,7 +509,12 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **The Mac's dashboard, its files, settings and the new design, checked on 2026-12-28 with unit tests** (315 in all) **and on the emulator** (Android 17, debug build): all 48 device tests pass. `ForegroundServiceDeviceTest` also loads a file from a Mac with the app closed, and `PhoneDownloadsDeviceTest` uses the real Download folder. The Mac's own code, in a test, linked with the app and connected over a port forwarded by adb. The dashboard showed the real battery, storage, memory and load of that Mac. Folders and pages opened, and files up to 400 MB had the same SHA-256 on both, also one whose connection was cut in the middle. Pause, a Mac that shares nothing, two Macs, and removing one worked. With the app in the background, a download ran at 60 to 80 MB/s, with its page open at 10 to 40: this emulator draws in software. All pages were looked at in Copper and Eclipse, some also in Obsidian, with large text and turned. These runs found mistakes, which are fixed: folders that a Mac no longer shared were still listed, and a cancel went to a Mac that doesn't know it. The release build opened, with its settings and the scanner, but was not linked with a Mac.
 **Not tested yet:** the dashboard, files, settings and new design on a real phone, over Wi-Fi, with the running Mac app, with the screen off, and in a release build. Whether opening and sharing a downloaded file works with other apps: only the case without a matching app was seen. Also the clipboard on a phone in detail: whether ColorOS gives the window the focus over every app, and shows or announces a copy, which apps' copy buttons are missed (those without words, or with a message in another language than English), Ctrl+C on a keyboard, and whether the moment without focus disturbs an app. Also calls on a phone, apart from the permissions, which the user allowed on the CPH2603 on 2026-12-27: answering, declining with and without a text, ending, calling, two calls at once, two SIM cards, hidden numbers, and calls while the phone is locked. Whether `--call-audio` is enough for `PhoneCallService` is taken from Android's documentation and source, and some makers may change it. Also staying unlocked on a real phone for longer: unplugging, its fast charger, and what hours of the same picture do to the screen. Also control on a real phone in detail: how fast it reacts, OPPO's own gestures, turning the phone while touching it, a phone that is locked with a PIN, and other keyboards. Also mirroring on a real phone in detail: its speed, sharpness and delay were not measured, nor its battery use. Also turning and locking the phone, stopping on either side, starting it with the app closed, a long time, whether OPPO's battery manager disturbs it, and a release build. Also mirroring together with a large download. Also the single foreground service on a real phone with the Mac app. Also every feature with the new messages on a phone, and linking a phone with them. Also messages on a phone beyond the screenshot above: how fast a search is in many texts, the dialog for a new one, failures, long texts, two SIMs, what was read on a Mac after a restart of either app, and with the app closed or the screen off. Also albums on any phone: which ones the CPH2603 has, whether its gallery marks favorites in Android's index, and photos that are in no folder. Also scrolling through all photos on the real phone, and photos in a release build. Notifications on the real phone with the screen off and not charging, for a whole day, and real one-time codes. Also the new announcement after a hotspot restart on the real phone. Also downloads on a real phone, over Wi-Fi, with the screen off (OPPO's battery manager may still freeze the app, as above), and leaving the Wi-Fi in the middle. The dark palettes on a real phone, files on a real phone, the way to the "All files access" page, and taking the access back. Also the battery use of the background services, and whether a sleeping Wi-Fi chip misses the Mac's search; they do not start after the phone restarts, until the app is opened. Also battery and screen time in a release build on a real phone, removing on either side with a real phone, normal Wi-Fi, a sleeping Mac, a Mac window hidden for long, the release build on a real phone, a real phone with Android 17 (local network permission), and a phone whose clock is wrong (unit tests only).
 
+**Files that a Mac sends, checked on 2026-12-29 with unit tests** (338 in all) **and on the emulator** (Android 17, debug build): with the app closed, `ForegroundServiceDeviceTest` declines an offer in its notification, accepts another one, and finds both files with the right content in their folder. The test plays the Mac. **Open:** the same test then failed 4 times in its later part on the control: three times at opening Recents, once because of a late video frame. The version before passed 5 of 5 runs, so look into this.
+**Files that a Mac sends on a real phone, reported by the user on 2026-12-29** (CPH2603, Android 15): it works, without single results. The user said so again after the question was turned off by default and the notifications got the name of the file, with a debug build and the real Mac app. There are 339 unit tests. That "arrived" stays after the service started again has none. The device test was changed for all this, but only compiled, as the user asked for no emulator.
+**Not tested yet:** offers on a real phone in detail: with the screen off, many or large files, after a lost connection outside unit tests, and in a release build, which was only built. The question in the app, the list and the switch were not looked at.
+
 **Decisions**
+- **2026-12-29: The phone takes files from a linked Mac without asking**, as the user decided. It replaces the decision of the same day to ask each time. *Reason:* both users approved the link, so the Mac is trusted, and a notification shows what comes and can stop it. Who wants to be asked can turn that on in the settings. The files go to `Download/Orbynx`, like those that the phone downloads.
 - **2026-12-28: The phone asks the Mac for files with the messages that the Mac uses for the phone's**, over the same session. *Reason:* the rules are the same, and so is the code that checks them. The phone still never looks for Macs or connects to one.
 - **2026-12-28: Files from a Mac go to `Download/Orbynx`, one at a time.** *Reason:* every file manager shows that folder, it needs no permission, and several at once would not be faster over one connection.
 - **2026-12-28: Permissions moved from the page of a Mac to a settings page.** Asked for by the user. *Reason:* they hold for all Macs.
