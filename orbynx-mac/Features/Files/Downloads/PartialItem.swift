@@ -42,8 +42,17 @@ nonisolated final class PartialItem: Sendable {
 
     /// Gives it its real name, or a similar one if that is taken. It never
     /// replaces a file.
-    @concurrent func finish() async throws -> SavedItem {
-        let target = try LocalName.firstFree(name, in: url.deletingLastPathComponent()) { target in
+    ///
+    /// - Parameter path: a name that was not known at first, after the folders
+    ///   that it goes in. From the phone, so it can be anything.
+    @concurrent func finish(as path: [String] = []) async throws -> SavedItem {
+        var folder = url.deletingLastPathComponent()
+        let names = path.isEmpty ? [name] : path.map(LocalName.safe)
+        if names.count > 1 {
+            for name in names.dropLast() { folder.append(path: name, directoryHint: .isDirectory) }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let target = try LocalName.firstFree(names[names.count - 1], in: folder) { target in
             let (old, new) = (url.path(percentEncoded: false), target.path(percentEncoded: false))
             if renamex_np(old, new, UInt32(RENAME_EXCL)) == 0 { return nil }
             guard errno == ENOTSUP else { return errno }

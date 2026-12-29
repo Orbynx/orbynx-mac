@@ -19,6 +19,7 @@ nonisolated final class FileWriter: FileReceiver {
         var handle: FileHandle?
         var size: Int64?
         var modified: Int64?
+        var path = ""
     }
 
     private let earlier: FilePart
@@ -34,6 +35,9 @@ nonisolated final class FileWriter: FileReceiver {
         let size = announcedSize.load(ordering: .relaxed)
         return size < 0 ? nil : size
     }
+
+    /// What the phone calls a file that it offered. Untrusted, and empty for others.
+    var path: String { state.withLock { $0.path } }
 
     private init(handle: FileHandle, after earlier: FilePart) {
         self.earlier = earlier
@@ -55,7 +59,7 @@ nonisolated final class FileWriter: FileReceiver {
     func start(_ file: FileStart) throws(FileTransferError) {
         // The part on the disk must be from the same file.
         if earlier.received > 0, file.size != earlier.size || file.modified != earlier.modified { throw .changed }
-        state.withLock { ($0.size, $0.modified) = (file.size, file.modified) }
+        state.withLock { ($0.size, $0.modified, $0.path) = (file.size, file.modified, file.path) }
         announcedSize.store(file.size, ordering: .relaxed)
     }
 
