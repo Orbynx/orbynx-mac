@@ -16,6 +16,11 @@ nonisolated extension FileOffer {
         self.title = String(title)
     }
 
+    /// Whether an offer from a phone follows the contract.
+    var isValid: Bool {
+        id > 0 && (1...Int32(Self.maxFiles)).contains(files) && size >= 0 && (1...Self.maxTitleLength).contains(title.utf8.count)
+    }
+
     /// Nobody can guess the next one, and it never is 0.
     static func randomId() -> Int64 { .random(in: 1 ... .max) }
 }
@@ -45,4 +50,7 @@ nonisolated extension FileDownloadRequest {
 nonisolated extension FileStart {
     /// The most bytes of the path of an offered file.
     static let maxPathLength = 4096
+
+    /// Whether it names an offered file. The parts of the path can still be anything.
+    var hasValidPath: Bool { (1...Self.maxPathLength).contains(path.utf8.count) }
 }
