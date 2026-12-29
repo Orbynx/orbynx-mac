@@ -21,9 +21,6 @@ nonisolated struct MacFiles: Sendable {
         let reason: FileListFailure.Reason
     }
 
-    /// The file is not the one it was when it was opened, or when the phone got the first part.
-    private struct Changed: Error {}
-
     // MARK: - Folders
 
     /// Always has an answer: `files` or `filesFailed`.
@@ -99,7 +96,7 @@ nonisolated struct MacFiles: Sendable {
             _ = await send(.fileEnd(.init(id: request.id)))
         } catch {
             let reason: FileDownloadFailure.Reason = switch error {
-            case is Changed: .changed
+            case let failure as FileSender.Failure: failure.reason
             case let failure as Failure where failure.reason == .noAccess: .noAccess
             case let failure as Failure where failure.reason == .notFound: .notFound
             default: .unreadable
@@ -112,45 +109,8 @@ nonisolated struct MacFiles: Sendable {
     private func sendContent(_ request: FileDownloadRequest, _ send: (PeerMessage.Content) async -> Bool) async throws -> Bool {
         if folders().isEmpty { throw Failure(reason: .noAccess) }
         let path = try locate(request.path).path(percentEncoded: false)
-        // A pipe would wait here for someone who writes.
-        let file = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW)
-        guard file >= 0 else { throw Failure(reason: errno == ENOENT ? .notFound : .unreadable) }
-        defer { close(file) }
-        guard let version = Version(file: file) else { throw Failure(reason: .notFound) }
-        guard (0...version.size).contains(request.offset) else { throw Changed() }
-        guard await send(.fileStart(.init(id: request.id, size: version.size, modified: max(0, version.seconds)))) else { return false }
-        var position = request.offset
-        while position < version.size {
-            // This Mac's user may have stopped sharing it meanwhile.
-            _ = try sharedFolder(of: request.path)
-            var bytes = Data(count: Int(min(Int64(FileData.chunkLength), version.size - position)))
-            let count = bytes.withUnsafeMutableBytes { pread(file, $0.baseAddress, $0.count, position) }
-            guard count >= 0 else { throw Failure(reason: .unreadable) }
-            guard count > 0 else { throw Changed() }
-            position += Int64(count)
-            guard await send(.fileData(.init(id: request.id, content: bytes.prefix(count)))) else { return false }
-        }
-        // Otherwise the phone could have one half of the old file and one of the new.
-        guard Version(path: path) == version else { throw Changed() }
-        return true
-    }
-
-    private struct Version: Equatable {
-        let size: Int64
-        let seconds: Int64
-        private let nanoseconds: Int
-        private let number: UInt64
-
-        /// `nil` if it isn't a normal file.
-        init?(file: Int32) { self.init { fstat(file, &$0) } }
-        init?(path: String) { self.init { lstat(path, &$0) } }
-
-        private init?(_ read: (inout stat) -> Int32) {
-            var info = stat()
-            guard read(&info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
-            (size, seconds) = (info.st_size, Int64(info.st_mtimespec.tv_sec))
-            (nanoseconds, number) = (info.st_mtimespec.tv_nsec, info.st_ino)
-        }
+        // This Mac's user may stop sharing it meanwhile.
+        return try await FileSender.sendContent(of: path, for: request, check: { _ = try sharedFolder(of: request.path) }, send)
     }
 
     // MARK: - Paths

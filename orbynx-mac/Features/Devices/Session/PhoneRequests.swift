@@ -9,9 +9,8 @@ nonisolated struct MacSharing: Sendable {
     var state: @Sendable () -> ComputerState
     /// One page of a folder: `files` or `filesFailed`.
     var list: @Sendable (FileListRequest) -> PeerMessage.Content
-    /// The whole answer to a request for a file, one message after the other.
-    /// It stops when `send` returns `false`.
-    var read: @Sendable (FileDownloadRequest, _ send: (PeerMessage.Content) async -> Bool) async -> Void
+    /// Answers a request for a file.
+    var read: FileLine.Read
 
     /// Says that nothing is shared.
     static let nothing = MacSharing(
@@ -30,8 +29,6 @@ nonisolated final class PhoneRequests: Sendable {
         /// Whether someone looks at this Mac on the phone. `nil` until the phone wants its state at all.
         var isLive: Bool?
         var lastSent: ComputerState?
-        /// The files that the phone asked for and has not got yet.
-        var openFiles: Set<Int32> = []
     }
 
     private let state = Mutex(State())
@@ -43,15 +40,12 @@ nonisolated final class PhoneRequests: Sendable {
     private let ticks = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     /// The newest matter most: the phone's user has moved on from the others.
     private let folders = AsyncStream<FileListRequest>.makeStream(bufferingPolicy: .bufferingNewest(8))
-    private let files = AsyncStream<FileDownloadRequest>.makeStream()
-    /// One for each part of a file that may wait to be sent. Without a limit,
-    /// a slow network would fill the memory with the whole file.
-    private let credits = AsyncStream<Void>.makeStream()
+    private let files: FileLine
 
     /// - Parameter interval: how often this Mac's state is compared with what the phone knows.
     init(sharing: MacSharing, outbox: Outbox, interval: Duration = .seconds(3)) {
         (self.sharing, self.outbox, self.interval) = (sharing, outbox, interval)
-        for _ in 0..<4 { credits.continuation.yield() }
+        files = FileLine(outbox: outbox)
     }
 
     /// - Returns: `false` if the message is not a request for something of this Mac.
@@ -64,14 +58,8 @@ nonisolated final class PhoneRequests: Sendable {
         case .listFiles(let request):
             guard request.hasPage else { throw .unexpectedMessage }
             folders.continuation.yield(request)
-        case .downloadFile(let request):
-            let isAccepted = state.withLock {
-                $0.openFiles.count < FileDownloadRequest.maxOpen && $0.openFiles.insert(request.id).inserted
-            }
-            guard isAccepted else { throw .unexpectedMessage }
-            files.continuation.yield(request)
-        case .cancelDownload(let request):
-            state.withLock { _ = $0.openFiles.remove(request.id) }
+        case .downloadFile(let request): try files.add(request)
+        case .cancelDownload(let request): files.cancel(request.id)
         default:
             return false
         }
@@ -86,7 +74,7 @@ nonisolated final class PhoneRequests: Sendable {
             }
             group.addTask { for await _ in self.ticks.stream { self.publish() } }
             group.addTask { for await request in self.folders.stream { self.outbox.yield(self.sharing.list(request)) } }
-            group.addTask { for await request in self.files.stream { await self.send(request) } }
+            group.addTask { await self.files.run(self.sharing.read) }
         }
     }
 
@@ -101,34 +89,4 @@ nonisolated final class PhoneRequests: Sendable {
         }
         if isNews { outbox.yield(.computerState(now)) }
     }
-
-    private func send(_ request: FileDownloadRequest) async {
-        guard isOpen(request.id) else { return }
-        await sharing.read(request) { message in
-            guard isOpen(request.id), await hasRoom() else { return false }
-            // The phone may have cancelled it meanwhile. Another file can use the room.
-            guard isOpen(request.id) else {
-                credits.continuation.yield()
-                return false
-            }
-            // Before the last message, because the phone may use it for the next request at once.
-            switch message {
-            case .fileEnd, .downloadFailed: close(request.id)
-            default: break
-            }
-            outbox.yield(message) { [credits] in credits.continuation.yield() }
-            return true
-        }
-        close(request.id)
-    }
-
-    /// Waits until another part may wait to be sent. `false` if the session is over.
-    private func hasRoom() async -> Bool {
-        for await _ in credits.stream { return true }
-        return false
-    }
-
-    /// Whether the phone still wants it.
-    private func isOpen(_ id: Int32) -> Bool { state.withLock { $0.openFiles.contains(id) } }
-    private func close(_ id: Int32) { state.withLock { _ = $0.openFiles.remove(id) } }
 }
