@@ -46,6 +46,9 @@ final class BannerCenter {
     /// The ids of the banners that may still be there.
     private var shown: Set<String> = []
 
+    /// What a click on the banner of received files does, by its id.
+    private var fileBanners: [String: () -> Void] = [:]
+
     /// More that came while a phone was away become one banner.
     private static let maxAtOnce = 3
 
@@ -74,7 +77,25 @@ final class BannerCenter {
 
     func removeAll() async {
         shown = []
+        fileBanners = [:]
         await system.removeAll()
+    }
+
+    // MARK: - Files
+
+    /// macOS asks the user once, so before the first banner.
+    func expectFiles() { Task { await system.askForPermission() } }
+
+    /// Files from a phone arrived, or didn't.
+    func filesEnded(_ title: String, _ text: String, from deviceId: String, onOpen: @escaping () -> Void) {
+        let id = Self.filesPrefix(deviceId) + UUID().uuidString
+        fileBanners[id] = onOpen
+        show(Banner(id: id, title: title, body: text, thread: Self.filesPrefix(deviceId)))
+    }
+
+    /// The device was removed.
+    func removeFiles(of deviceId: String) {
+        remove(shown.filter { $0.hasPrefix(Self.filesPrefix(deviceId)) })
     }
 
     // MARK: - From the phones
@@ -121,6 +142,10 @@ final class BannerCenter {
 
     private func perform(_ action: Banner.Action, on bannerId: String) async {
         shown.remove(bannerId)
+        if let open = fileBanners.removeValue(forKey: bannerId) {
+            if action == .open { open() }
+            return
+        }
         // A device id has no slash.
         let parts = bannerId.split(separator: "/", maxSplits: 1).map(String.init)
         guard parts.count == 2, let device = device(parts[0]), let inbox = inbox(device.id) else { return }
@@ -156,6 +181,7 @@ final class BannerCenter {
         let ids = shown.intersection(ids)
         guard !ids.isEmpty else { return }
         shown.subtract(ids)
+        for id in ids { fileBanners[id] = nil }
         system.remove(ids.sorted())
     }
 
@@ -165,5 +191,7 @@ final class BannerCenter {
     private func inbox(_ deviceId: String) -> NotificationInbox? { device(deviceId).map { connections.inbox(of: $0.id) } }
 
     private static func bannerId(_ deviceId: String, _ id: String) -> String { "\(deviceId)/\(id)" }
+    /// No device id has an @.
+    private static func filesPrefix(_ deviceId: String) -> String { "@files/\(deviceId)/" }
     private static func summaryId(_ deviceId: String) -> String { "\(deviceId)/missed" }
 }

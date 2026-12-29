@@ -188,4 +188,20 @@ final class BannerCenterTests {
         await system.onAction("phone-1/\(Self.id(8))", .reply("Hi"))
         #expect(system.banners.last?.body == NotificationActionError.gone.localizedDescription)
     }
+
+    @Test func aClickOnReceivedFilesShowsThem() async throws {
+        try await connect()
+        var shown = 0
+        center.expectFiles()
+        center.filesEnded("Received a.jpg", "From Pixel 9", from: "phone-1") { shown += 1 }
+        center.filesEnded("Received b.jpg", "From Pixel 9", from: "phone-1") { shown += 10 }
+        #expect(system.banners.map(\.title) == ["Received a.jpg", "Received b.jpg"])
+        await system.onAction(system.banners[0].id, .open)
+        #expect(shown == 1 && opened.isEmpty)
+        center.removeFiles(of: "phone-2")
+        #expect(system.banners.count == 2)
+        center.removeFiles(of: "phone-1")
+        #expect(!system.banners.contains { $0.title == "Received b.jpg" })
+        try await eventually("asked for permission") { system.asked > 0 }
+    }
 }
