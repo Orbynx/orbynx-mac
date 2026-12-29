@@ -47,6 +47,8 @@ struct PeerMessageTests {
         audio: .init(muted: true, devices: [.init(id: "e1", name: "Phone", kind: .earpiece), .init(id: "b1", name: "Buds", kind: .bluetooth)], device: "b1")
     )
 
+    nonisolated static let offerId: Int64 = 0x7000_0000_0000_0001
+
     /// By the names in `PeerMessageVectors`.
     static let messages: [String: PeerMessage.Content] = [
         "pair_request": .pairRequest(.init(sessionId: sessionId, device: phone)),
@@ -192,6 +194,19 @@ struct PeerMessageTests {
         }),
         "computer_state_no_battery": .computerState(.with { ($0.access, $0.storageSize, $0.memorySize, $0.processorLoad) = (true, 1000, 2000, 100) }),
         "computer_state_no_access": .computerState(.with { $0.sharesFiles = true }),
+        "offer_ready": .offerReady(.init()),
+        "offer_files": .offerFiles(.init(id: offerId, files: 3, size: 5_000_000_000, title: "Trip 👩‍💻")),
+        "download_file_offered": .downloadFile(.init(id: 21, offer: offerId, number: 2, offset: 65_536)),
+        "file_start_offered": .fileStart(.with {
+            ($0.id, $0.size, $0.modified) = (21, 5_000_000_000, 1_798_000_001)
+            ($0.path, $0.type) = ("Trip/IMG_2.jpg", "image/jpeg")
+        }),
+        "offer_ended_complete": .offerEnded(.init(id: offerId, reason: .complete, skipped: 1)),
+        "offer_ended_declined": .offerEnded(.init(id: offerId, reason: .declined)),
+        "offer_ended_stopped": .offerEnded(.init(id: offerId, reason: .stopped)),
+        "offer_ended_no_space": .offerEnded(.init(id: offerId, reason: .noSpace)),
+        "offer_ended_failed": .offerEnded(.init(id: offerId, reason: .failed)),
+        "withdraw_offer": .withdrawOffer(.init(id: offerId)),
     ]
 
     nonisolated static let screen: MirrorVideo = {
@@ -275,7 +290,7 @@ struct PeerMessageTests {
     @Test func everyVectorHasAMessage() {
         #expect(Self.vectors.map(\.name).sorted() == Self.messages.keys.sorted())
         // One for each field of the message, so none is forgotten.
-        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 69)
+        #expect(Set(Self.vectors.map { $0.bytes.prefix(2) }).count == 73)
     }
 
     @Test(arguments: vectors)
