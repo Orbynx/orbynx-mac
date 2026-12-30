@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4F80F2?style=flat-square" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/macOS-26.7.3%2B-0E1729?style=flat-square&logo=apple&logoColor=white" alt="macOS 26.7.3 or later">
-  <img src="https://img.shields.io/badge/Swift-SwiftUI-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift and SwiftUI">
-  <img src="https://img.shields.io/badge/encryption-Noise%20XK-2FBF8F?style=flat-square" alt="Encrypted with Noise XK">
-  <img src="https://img.shields.io/badge/cloud-none-78AEFF?style=flat-square" alt="No cloud">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-9A7842?style=flat-square" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/macOS-26.7.3%2B-1A1C22?style=flat-square&logo=apple&logoColor=white" alt="macOS 26.7.3 or later">
+  <img src="https://img.shields.io/badge/Swift-SwiftUI-1A1C22?style=flat-square&logo=swift&logoColor=white" alt="Swift and SwiftUI">
+  <img src="https://img.shields.io/badge/encryption-Noise%20XK-C2A06E?style=flat-square" alt="Encrypted with Noise XK">
+  <img src="https://img.shields.io/badge/cloud-none-3B3E47?style=flat-square" alt="No cloud">
 </p>
 
 <p align="center">
@@ -20,6 +20,8 @@ Orbynx links your Android phone with your Mac. You scan a QR code once. After th
 other on your local network and talk directly, through an encrypted connection. There is no account
 and no server in between.
 
+It also brings an AirDrop-like way to send files between them, from Mac to Android and from Android to Mac.
+
 This repository has the macOS app. You also need the
 [Android app](https://github.com/Orbynx/orbynx-android) on your phone.
 
@@ -27,10 +29,33 @@ This repository has the macOS app. You also need the
   <img src="docs/images/hero.webp" alt="A MacBook that shows a phone's screen live in Orbynx, next to the phone" width="92%">
 </p>
 
+## Send files, like AirDrop
+
+Send files between your Mac and your Android phone, in both directions.
+
+<p align="center">
+  <img src="docs/images/send-both-ways.webp" alt="The send box on the Mac and the send sheet on the phone, with arrows in both directions" width="100%">
+</p>
+
+| Direction | How to send | Where the files arrive |
+| --- | --- | --- |
+| **Mac to Android** | Drop them on the Orbynx icon in the menu bar, or use the Share menu of another app. Pick a phone, and click **Send**. | `Download/Orbynx` on the phone |
+| **Android to Mac** | Drag them to the panel at the edge of the screen, or use Android's Share sheet. Pick a Mac, and tap **Send**. | `~/orbynx/downloads` on the Mac, or the folder that you chose |
+
+Both directions work the same way:
+
+- Only devices that you linked can send. Files are saved without a question, and a notification shows them.
+- Files go directly from one device to the other, encrypted, without a cloud and without a copy in between.
+- If the connection drops, sending goes on where it stopped once the devices see each other again.
+- Several files and whole folders can go at once from the Mac, and several files from the phone.
+
+Orbynx uses its own connection for this, so it can't send to devices that have only Apple's AirDrop.
+
 ## What you can do
 
 | Feature | On your Mac |
 | --- | --- |
+| **Send files** | Send files to your phone and get files from it, [like AirDrop](#send-files-like-airdrop). |
 | **Dashboard** | See the phone's battery, its details, and its screen time for the last 7 days. |
 | **Files** | Browse the phone's storage. Download files and whole folders, and pause and resume them. |
 | **Photos** | Look through the phone's albums, open photos in full size, and download them. |
@@ -39,7 +64,6 @@ This repository has the macOS app. You also need the
 | **Messages** | Read, search, and send SMS. |
 | **Calls** | See the history, and answer, decline, end, and make calls. You talk through the phone or its headset. |
 | **Clipboard** | Paste on your Mac what you copied on the phone. |
-| **Send files** | Send files both ways: from the menu bar or the Share menu of other apps, and back from the phone. |
 | **Your Mac on the phone** | Let the phone show how this Mac is doing, and open the folders that you picked. |
 
 Each feature that needs a permission works only after you allow it on the phone.
@@ -62,11 +86,6 @@ The people, numbers, and files in these pictures are made up.
     <td><img src="docs/images/calls.webp" alt="Call history and contacts"><p align="center"><b>Calls</b></p></td>
   </tr>
 </table>
-
-<p align="center">
-  <img src="docs/images/send-box.webp" alt="The box under the menu bar icon, with files to send" width="360"><br>
-  <b>Send files from the menu bar</b>
-</p>
 
 ## Get started
 
@@ -123,7 +142,7 @@ To build and open only the Mac app, run `scripts/run.sh`.
 From then on, the Mac connects by itself whenever the phone is on the same network. It stays connected
 without a window, with an icon in the menu bar, until you quit Orbynx.
 
-### Send files
+### Set up sending
 
 - Click the menu bar icon, drop files into the box, and pick a phone. A right-click opens the menu.
 - To send from other apps, turn on Orbynx in **System Settings > General > Login Items & Extensions >
@@ -203,3 +222,6 @@ Orbynx is under active development. These limits are known:
 ## License
 
 Orbynx is available under the [MIT License](LICENSE).
+
+AirDrop, Mac, and macOS are trademarks of Apple Inc., and Android is a trademark of Google LLC. Orbynx is an
+independent project and isn't connected with either company.
