@@ -31,9 +31,7 @@ This repository has the macOS app. You also need the
 
 ## Watch the video
 
-<p align="center">
-  <a href="docs/video/orbynx.mp4"><img src="docs/images/video.webp" alt="Play the video: Orbynx, one private link between your Android phone and your Mac" width="92%"></a>
-</p>
+https://github.com/user-attachments/assets/84ee0b3c-6e1d-48de-9e01-1170face0587
 
 It takes a bit more than two minutes, with sound, and shows how to link the devices and what you can do afterwards.
 The screens, people, and files in it are made up.
