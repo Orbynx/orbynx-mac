@@ -89,7 +89,14 @@ The people, numbers, and files in these pictures are made up.
 
 ## Get started
 
-There is no download yet, so you build both apps yourself.
+The Android app is available as an APK in its
+[latest release](https://github.com/Orbynx/orbynx-android/releases/latest). The following steps build both
+apps.
+
+> [!WARNING]
+> The DMG in the [releases](https://github.com/Orbynx/orbynx-mac/releases/tag/v1.0) opens only on the Mac that
+> built it, and only until January 4, 2027. It's a development build without a Developer ID, so macOS refuses it
+> on other Macs. Build the app yourself instead.
 
 ### What you need
 
