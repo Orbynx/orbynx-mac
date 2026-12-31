@@ -1,0 +1,135 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:1.00000,1.00000,1.00000,1.00000",
+          "srgb:0.96500,0.94500,0.91000,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.16000,0.16500,0.19000,1.00000",
+          "srgb:0.05500,0.05800,0.07000,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "front-light.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "front-dark.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "front-dark.svg"
+            }
+          ],
+          "name": "front"
+        }
+      ],
+      "name": "Front",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "core-light.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "core-dark.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "core-dark.svg"
+            }
+          ],
+          "name": "core"
+        }
+      ],
+      "name": "Core",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.6
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "back-light.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "back-dark.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "back-dark.svg"
+            }
+          ],
+          "name": "back"
+        },
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "orbits-light.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "orbits-dark.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "orbits-dark.svg"
+            }
+          ],
+          "name": "orbits"
+        }
+      ],
+      "name": "Orbits",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.2
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
