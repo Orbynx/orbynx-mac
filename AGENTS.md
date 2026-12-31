@@ -245,11 +245,13 @@ orbynx-mac/
   Features/<Name>/     one folder per feature (Pairing, Devices, Dashboard, Files, Clipboard, Photos, Mirroring, Notifications, Messages, Calls, Sharing, Sending, Receiving, Settings, Appearance)
   Shared/              utilities that know nothing about devices (incl. UI theme)
 ShareExtension/        "Orbynx" in the Share menu of other apps: a target of its own, with ShareExtension-Info.plist and ShareExtension.entitlements
+Free.xcconfig          the settings of the free build, with Free.entitlements (see scripts/free-build.sh)
 Info.plist             only the Bonjour service and which files Orbynx takes; Xcode generates the rest from the build settings
 orbynx-macTests/       mirrors the source folders
 scripts/test.sh        test runner (see below)
 scripts/run.sh         builds and launches the Debug app, then follows its log (`--help`)
 ../orbynx-shared       what both apps share: Noise, and the messages as Protocol Buffers. Run `cargo apple` and `cargo proto` there before building
+scripts/free-build.sh  makes a DMG for other Macs without a paid Apple account, and checks its signature (`--help`)
 scripts/install.sh     installs and opens both apps, or only one: the phone first, by cable or over wireless debugging, then this Mac (`--help`). `--call-audio` lets Orbynx handle the sound of calls
 ```
 
@@ -281,7 +283,7 @@ To add or change a message, follow "Test the messages" in the same `README.md`. 
 | `DeviceIdentity.swift` | Long-term identity: an X25519 key pair (CryptoKit `Curve25519.KeyAgreement`) and its fingerprint. `isValidPublicKey` checks a remote key. |
 | `DeviceIdentityManager.swift` | Loads the identity from the Keychain, or creates and stores it on first use. Caches it in memory. |
 | `DeviceIdentityManager+Noise.swift` | `noiseIdentity()`: this Mac's identity as the Noise library's `DeviceIdentity`. The only caller of `getPrivateKeyBytes()`. |
-| `KeychainStore.swift` | Minimal generic-password Keychain wrapper with save, load, update and delete. |
+| `KeychainStore.swift` | Minimal generic-password Keychain wrapper with save, load, update and delete. `Keychain.ofThisBuild` is the data-protection keychain, and the login keychain only in the free build. |
 | `SecurityErrors.swift` | `KeychainError`, `DeviceIdentityError`. |
 
 Contracts Android must match:
@@ -294,6 +296,8 @@ Invariants:
 - `DeviceIdentity.isValidPublicKey` refuses keys that are not 32 bytes and low-order points (RFC 7748 §6.1). Anyone can pass a Noise handshake with a low-order key, and the Noise library does not refuse them, so check every remote key before pinning it.
 - `getPrivateKeyBytes()` returns the raw private key, for the Noise library only. Never log, store or send it. `noiseIdentity()` fails unless the library derives the same public key as CryptoKit.
 - The data-protection keychain needs the `keychain-access-groups` entitlement (`orbynx-mac.entitlements`). Without it, `SecItem*` calls fail with -34018.
+- The free build (`FREE_BUILD`, `scripts/free-build.sh`) uses the login keychain, because macOS kills an ad hoc signed app that has this entitlement. Never fall back to it while the app runs: that would weaken the storage unseen, and give this Mac another identity. A change in `orbynx-mac.entitlements` may need the same one in `Free.entitlements`.
+- After an update of the free build, macOS asks the user before the new version may read the key. If they refuse, loading must fail and never make a new key.
 
 Sessions after pairing are in Devices (`DeviceSession`). The trusted-device store, revocation and changed-identity detection are in Devices (`TrustedDeviceStore`).
 
@@ -1160,3 +1164,4 @@ Record confirmed technical decisions here (date, decision, rationale).
 - **2026-12-29: The Mac offers files, and the phone collects them** with the messages for downloads. *Rationale:* the phone can decline, save at its own speed, and go on after a lost connection, with the code for a Mac's files that it has already. No second connection is needed.
 - **2026-12-29: Files from a phone are saved without a question, and shown in the box and a banner.** *Rationale:* the user decided the same for the other direction: a linked device is trusted. The box is where files between the devices are already, and it needs no window.
 - **2026-12-29: The Share extension hands the files to Orbynx by opening them**, not through an app group. *Rationale:* macOS passes the access to a file on when it is opened, and an app group would need copies of all files.
+- **2026-12-31: A free build for other Macs is signed ad hoc and keeps its key in the login keychain.** Asked for by the user, who can't pay for a Developer ID now. *Rationale:* only a paid account can be notarized, and an app of a free account runs only on its own Mac and for a week. The login keychain is weaker, because a backup can take the key to another Mac, so every other build keeps the data-protection keychain. The free build has the id `com.orbynx.mac` and the hardened runtime, which keeps other programs from loading code into it. **It is not published, because it didn't work when the user tried it on the same day:** macOS let it open and it waited for a phone, but its log shows none that connected. The cause is not known. So the README tells people to build the app from source, and the user plans to publish a DMG later. Checked before: it starts, makes its key, and finds it again after a restart. Not tested: another Mac, the Share menu, and an update. A small test program showed that macOS refuses an updated ad hoc app the old item until the user allows it.

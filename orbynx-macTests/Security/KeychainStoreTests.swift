@@ -7,25 +7,35 @@ import Testing
 /// identity items and never collide with each other.
 @Suite("KeychainStore", .serialized)
 final class KeychainStoreTests {
-    let store = KeychainStore(service: "com.orbynx.tests.\(UUID().uuidString)")
+    let service = "com.orbynx.tests.\(UUID().uuidString)"
     let account = "test-account"
 
     deinit {
-        try? store.delete(account: account)
-        try? store.delete(account: "other-account")
+        for keychain in KeychainStore.Keychain.allCases {
+            try? store(keychain).delete(account: account)
+            try? store(keychain).delete(account: "other-account")
+        }
+    }
+
+    private func store(_ keychain: KeychainStore.Keychain) -> KeychainStore {
+        KeychainStore(service: service, keychain: keychain)
     }
 
     private func text(_ data: Data?) -> String {
         data.map { "\"\(String(decoding: $0, as: UTF8.self))\"" } ?? "nil"
     }
 
-    @Test func loadMissingItemReturnsNil() throws {
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func loadMissingItemReturnsNil(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
         let loaded = try store.load(account: account)
         TestLog.log("service=\(store.service) load → \(text(loaded))")
         #expect(loaded == nil)
     }
 
-    @Test func saveThenLoadRoundTrips() throws {
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func saveThenLoadRoundTrips(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
         let data = Data("secret".utf8)
         try store.save(data, account: account)
         let loaded = try store.load(account: account)
@@ -33,7 +43,9 @@ final class KeychainStoreTests {
         #expect(loaded == data)
     }
 
-    @Test func savingDuplicateThrowsDuplicateItem() throws {
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func savingDuplicateThrowsDuplicateItem(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
         try store.save(Data("one".utf8), account: account)
         do {
             try store.save(Data("two".utf8), account: account)
@@ -47,7 +59,9 @@ final class KeychainStoreTests {
         #expect(loaded == Data("one".utf8))
     }
 
-    @Test func updateOverwritesExistingItem() throws {
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func updateOverwritesExistingItem(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
         try store.save(Data("old".utf8), account: account)
         try store.update(Data("new".utf8), account: account)
         let loaded = try store.load(account: account)
@@ -55,14 +69,18 @@ final class KeychainStoreTests {
         #expect(loaded == Data("new".utf8))
     }
 
-    @Test func updateAddsMissingItem() throws {
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func updateAddsMissingItem(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
         try store.update(Data("added".utf8), account: account)
         let loaded = try store.load(account: account)
         TestLog.log("update on empty → loaded \(text(loaded))")
         #expect(loaded == Data("added".utf8))
     }
 
-    @Test func deleteRemovesItem() throws {
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func deleteRemovesItem(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
         try store.save(Data("x".utf8), account: account)
         try store.delete(account: account)
         let loaded = try store.load(account: account)
@@ -70,12 +88,16 @@ final class KeychainStoreTests {
         #expect(loaded == nil)
     }
 
-    @Test func deleteMissingItemSucceeds() throws {
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func deleteMissingItemSucceeds(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
         try store.delete(account: account)
         TestLog.log("delete of missing item succeeded")
     }
 
-    @Test func itemsAreIsolatedByAccount() throws {
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func itemsAreIsolatedByAccount(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
         try store.save(Data("a".utf8), account: account)
         try store.save(Data("b".utf8), account: "other-account")
         let a = try store.load(account: account)
@@ -85,13 +107,25 @@ final class KeychainStoreTests {
         #expect(b == Data("b".utf8))
     }
 
-    @Test func itemsAreIsolatedByService() throws {
-        let otherStore = KeychainStore(service: "com.orbynx.tests.\(UUID().uuidString)")
+    @Test(arguments: KeychainStore.Keychain.allCases)
+    func itemsAreIsolatedByService(in keychain: KeychainStore.Keychain) throws {
+        let store = store(keychain)
+        let otherStore = KeychainStore(service: "com.orbynx.tests.\(UUID().uuidString)", keychain: keychain)
         defer { try? otherStore.delete(account: account) }
         try store.save(Data("mine".utf8), account: account)
         let fromOther = try otherStore.load(account: account)
         TestLog.log("other service load → \(text(fromOther))")
         #expect(fromOther == nil)
+    }
+
+    /// Only the free build may use the login keychain, and it says so when it is built.
+    @Test func thisBuildUsesTheDataProtectionKeychain() {
+        #expect(KeychainStore(service: service).keychain == .dataProtection)
+    }
+
+    @Test func theKeychainsAreSeparate() throws {
+        try store(.login).save(Data("login".utf8), account: account)
+        #expect(try store(.dataProtection).load(account: account) == nil)
     }
 }
 

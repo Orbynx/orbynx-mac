@@ -1,0 +1,25 @@
+// The free build: signed without an Apple account ("ad hoc"). scripts/free-build.sh uses it.
+// These settings replace those of the project for every target.
+
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+CODE_SIGN_IDENTITY[sdk=macosx*] = -
+DEVELOPMENT_TEAM =
+PROVISIONING_PROFILE_SPECIFIER =
+
+// Without it, other programs could make the app load their code, and so read its key.
+ENABLE_HARDENED_RUNTIME = YES
+// The same for get-task-allow, which Xcode adds for debugging unless it makes an archive.
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO
+
+// KeychainStore keeps the key in the login keychain.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = FREE_BUILD
+
+// The two targets need different values, so each one looks up its own.
+FREE_ID_orbynx_mac = com.orbynx.mac
+FREE_ID_ShareExtension = com.orbynx.mac.share
+PRODUCT_BUNDLE_IDENTIFIER = $(FREE_ID_$(TARGET_NAME:c99extidentifier))
+
+FREE_ENTITLEMENTS_orbynx_mac = Free.entitlements
+FREE_ENTITLEMENTS_ShareExtension = ShareExtension.entitlements
+CODE_SIGN_ENTITLEMENTS = $(FREE_ENTITLEMENTS_$(TARGET_NAME:c99extidentifier))
