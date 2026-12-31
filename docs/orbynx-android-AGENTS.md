@@ -42,6 +42,8 @@ The user started sending files on 2026-12-29, like AirDrop, in both directions a
 
 The other direction, from the phone to the Mac, was built on the same day on both sides: a panel that is always at the edge of the screen, where the user drops files that they dragged from a file manager, and picks a Mac. The user says that it works on the real phone. **Next:** what §8 lists as not tested.
 
+The user asked for a pause for payments on 2026-12-31, because UPI apps refuse to work while Orbynx has accessibility access: one tap turns off both switches. It is built and works on an emulator. **Next:** trying it on a real phone, with the user's payment apps.
+
 Update this section and §8 whenever a step is completed.
 
 ## 2. Rules for the agent
@@ -237,7 +239,7 @@ app/src/main/java/com/orbynx/orbynx_android/
   files/          PhoneFiles, FileContent
     mac/          MacBrowser, MacFilesScreen, MacDownloads, MacOffers, OfferSheet, Pace, PhoneDownloads, DownloadsScreen, MacFileText
   sending/        FileTray, OutgoingFiles, SharedFiles, EdgePanel, PanelChoice, TrayContent, SendActivity, SendingText
-  settings/       SettingsScreen, PhoneAccess
+  settings/       SettingsScreen, PhoneAccess, PaymentPause
   photos/         PhonePhotos, AlbumKey, MediaStorePhotos
   notifications/  PhoneNotifications, NotificationReader, PhoneNotificationListener
   messages/       PhoneTexts (with ReadMarks), PhoneNumbers, SystemTexts, TextSender
@@ -387,6 +389,7 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 - `EdgePanel`: the handle at the edge of the screen, in a window over other apps. `PanelService` shows it while a Mac is linked, the user allowed it and didn't turn it off (`PanelChoice`). Invariants:
   - It grows into a place to drop files when a drag with files starts, and a tap or a swipe opens the tray. It can be moved along both edges.
   - It never takes the keyboard. Only what it draws gets touches, so the window is never larger than that.
+  - Its content must not be called `Content`: inside `ComposeView(...).apply`, that is the view's own function, which then calls itself until the app crashes. It was so until 2026-12-31. `EdgePanelDeviceTest` draws the real panel.
   - `OnReceiveContentListener` gets the dropped files, because only with it the system asks for the permission to read them without an activity. The permission ends with the last reference to the `ContentInfo`, so keep that until all files are open.
   - The listener for drags only looks and returns `false`. With `true`, the files would never arrive.
 - `SendActivity`: the same tray as a sheet, for Android's Share sheet, for Send files in the app and for the system's list of files. Any app can open it, so nothing is sent before the user taps Send.
@@ -467,6 +470,9 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - It never unlocks the phone, and lets go of a locked one. Otherwise the lock screen would stay on.
   - `PhoneControlService.keepUnlocked` shows a window of one transparent pixel with `FLAG_KEEP_SCREEN_ON`. It turns down the light (`screenBrightness`) and never covers the screen: a cover would be in the recording too.
   - The screen gets dark 30 seconds after the last touch. A Mac's finger doesn't count.
+- `PaymentPause`: turns off both accessibility switches before the user pays, from the settings page or the notification, because many payment apps refuse to work with them. Without Android classes. Invariants:
+  - It really turns them off (`disableSelf`). Never hide Orbynx from another app, and never call it an accessibility tool (`isAccessibilityTool`): it isn't one.
+  - Android lets only the user turn them on again. So it remembers which ones were on, also after a restart, until each is on again (`turnedOn`, called by both services) or the user leaves them off.
 - `PhoneClipboard`: `updates()` for Macs, `look()` when something was probably copied, and `run()`, which reads it. Without Android classes: `ClipboardReader` is what it needs from the system. Invariants:
   - It reads the clipboard only while a Mac subscribed to it, and keeps the text only that long.
   - The id of a text is Android's time of the copy. So the same copy has the same id also after a restart, and a new copy of the same text another one.
@@ -481,7 +487,7 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
   - Android gives the clipboard only to the app with the focus. So a window of one transparent pixel takes it for a moment. It has `FLAG_ALT_FOCUSABLE_IM`, which leaves the keyboard open.
   - What an app marked as sensitive (`EXTRA_IS_SENSITIVE`) isn't even read. Text and web links are taken as they are, and nothing is loaded from other apps.
 - `NotificationReader`: turns Android's notification into the message. It leaves out ongoing and local ones, Orbynx's own and the work profile's, and buttons that open a screen, which Android blocks. It makes everything valid, because one strange notification must not end the session. Pictures come only from data in the notification, never from an address in it.
-- `MacScreen`: the dashboard of one linked Mac (`Route.Mac`): its state, files, details and identity, and Remove. It shows Connected while `MacSessions.connected` has the Mac. With one Mac, `DevicesScreen` shows it large (`MacHero`), otherwise each has a card. A Mac without a battery is drawn as a desktop. Features for one Mac go here.
+- `MacScreen`: the dashboard of one linked Mac (`Route.Mac`): its state, files and details, and Remove. It shows Connected while `MacSessions.connected` has the Mac. With one Mac, `DevicesScreen` shows it large (`MacHero`), otherwise each has a card. A Mac without a battery is drawn as a desktop. Features for one Mac go here.
 - `SettingsScreen`: everything that is not about one Mac: what is shared with all Macs, the connection, the theme and this phone. `PhoneAccess` is what is allowed now, read again whenever the app comes on screen. Android has a different place for each permission, so each feature has a sheet that says what it is for and which switch to look for. A new permission belongs there, not on the page of a Mac.
 - `Page`, `Group`, `Meter` (`shared/`): what all pages are made of. Use them for new pages, so that they look alike. A meter has one color, and says with words and an icon when something is wrong.
 - `MainViewModel.routes`: the open pages, the last one on top. Android's Back closes one.
@@ -540,7 +546,13 @@ Record what exists and which decisions were made (date, decision, reason). Keep 
 **Files to a Mac on a real phone, reported by the user on 2026-12-29:** it works, without single results.
 **Not tested yet:** sending to a Mac in detail: which file managers let files be dragged to the panel, whether it is in the way of other apps, turning the phone, the Share sheet with several apps, files from a cloud, many or large files, a lost connection outside unit tests, the screen off, and a release build, which was only built.
 
+**Pause for payments, checked on 2026-12-31 with unit tests** (364 in all) **and on the emulator** (Android 17): the button in the settings and the one in the notification turned off both switches in Android's list, in the debug build, and the one in the notification also in a release build. Turn On Again opened the accessibility settings. `PaymentPauseDeviceTest` uses the real switches. In a run of all 51 device tests, 50 passed. `PhoneFilesDeviceTest` failed once, right after the app's data was cleared, and then passed 3 times. `StayUnlockedDeviceTest` failed once on a freshly started emulator, and then passed 3 times. The cause of that one is not known.
+**Crash of the panel, found on 2026-12-31** by a device test: with a linked Mac and Display over other apps allowed, the app crashed each time it showed the panel, also in the published APK 1.0. It is fixed and has a test (see `EdgePanel`). On the emulator, release build 1.0.1 installed over 1.0, kept the linked Mac, and did not crash.
+**Not tested yet:** the pause on a real phone, whether each payment app works after it, and pausing while a Mac shows the screen.
+
 **Decisions**
+- **2026-12-31: Device ids and fingerprints are not shown on this phone**, as the user decided, like on the Mac. *Reason:* nobody needs them. Users compare the six digits when they link a Mac.
+- **2026-12-31: A pause for payments turns off the accessibility switches**, as the user asked, after UPI apps refused to work. *Reason:* the check belongs to the payment apps, and Google exempts only reviewed services for people with disabilities. One tap is the least work that is still honest.
 - **2026-12-29: The place for files is an overlay at the edge of the screen**, as the user asked for one that is always there. *Reason:* only a window over other apps can take what is dragged out of a file manager. Not every file manager lets files leave it, so the Share sheet and the system's list of files do the same.
 - **2026-12-29: The Mac says that it takes files by subscribing to a topic of its own.** *Reason:* a phone ignores topics that it doesn't know, so both apps can be updated in any order.
 - **2026-12-29: The phone takes files from a linked Mac without asking**, as the user decided. It replaces the decision of the same day to ask each time. *Reason:* both users approved the link, so the Mac is trusted, and a notification shows what comes and can stop it. Who wants to be asked can turn that on in the settings. The files go to `Download/Orbynx`, like those that the phone downloads.
