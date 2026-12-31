@@ -89,14 +89,14 @@ The people, numbers, and files in these pictures are made up.
 
 ## Get started
 
+> [!NOTE]
+> **For now, you build the Mac app yourself, from source.** There is no download yet: macOS blocks downloaded
+> apps unless they're signed with a paid Apple Developer ID and checked by Apple. A ready-made DMG is planned
+> for later, and will be in the [releases](https://github.com/Orbynx/orbynx-mac/releases).
+
 The Android app is available as an APK in its
 [latest release](https://github.com/Orbynx/orbynx-android/releases/latest). The following steps build both
 apps.
-
-> [!WARNING]
-> The DMG in the [releases](https://github.com/Orbynx/orbynx-mac/releases/tag/v1.0) opens only on the Mac that
-> built it, and only until January 4, 2027. It's a development build without a Developer ID, so macOS refuses it
-> on other Macs. Build the app yourself instead.
 
 ### What you need
 
@@ -127,7 +127,12 @@ apps.
 
 3. Open `orbynx-mac/orbynx-mac.xcodeproj` in Xcode, and select your own team under
    **Signing & Capabilities** for the app and the Share extension. The app keeps its key in the
-   Keychain, which works only in a signed app.
+   Keychain, which works only in a signed app. A free Apple account is enough, but its apps open for only
+   about a week. After that, build Orbynx again.
+
+   Change the **Bundle Identifier** of both there too, because an identifier belongs to one team. The one
+   of the Share extension must start with that of the app, such as `com.example.orbynx` and
+   `com.example.orbynx.share`.
 4. Turn on USB debugging on the phone, connect it, and install both apps:
 
    ```bash
